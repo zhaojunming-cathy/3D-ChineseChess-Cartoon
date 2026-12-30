@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>楚汉烽火：立体战棋录 · 3D Tactical Xiangqi</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='12,4 52,4 60,12 60,52 52,60 12,60 4,52 4,12' fill='%238f1f1a' stroke='%23e6b85c' stroke-width='3.5'/%3E%3Ctext x='32' y='44' font-size='33' text-anchor='middle' fill='%23ffe6a3' font-family='serif'%3E帥%3C/text%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <!-- Shared Martial Vector Icon Sprite Sheet -->
+    <svg xmlns="http://www.w3.org/2000/svg" style="display: none">
+      <symbol id="ico-swords" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14.5 17.5L3 6V3h3l11.5 11.5" />
+        <path d="M13 19l6-6" />
+        <path d="M16 16l4 4" />
+        <path d="M19 21l2-2" />
+        <path d="M9.5 17.5L21 6V3h-3L6.5 14.5" />
+        <path d="M11 19l-6-6" />
+        <path d="M8 16l-4 4" />
+        <path d="M5 21l-2-2" />
+      </symbol>
+      <symbol id="ico-scroll" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6 4h11a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" />
+        <path d="M8 4v16" />
+        <path d="M11.5 9h4.5" />
+        <path d="M11.5 13h4.5" />
+      </symbol>
+      <symbol id="ico-crown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="3 18 5 7 9.5 12 12 5 14.5 12 19 7 21 18 3 18" />
+        <line x1="3" y1="21" x2="21" y2="21" />
+      </symbol>
+      <symbol id="ico-armory" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3L4 7v6c0 5 3.5 7.8 8 9 4.5-1.2 8-4 8-9V7l-8-4z" />
+        <path d="M12 8v8" />
+        <path d="M9 11h6" />
+      </symbol>
+      <symbol id="ico-trophy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 21h8" />
+        <path d="M12 17v4" />
+        <path d="M7 4h10v5a5 5 0 0 1-10 0V4z" />
+        <path d="M7 6H4v2a3 3 0 0 0 3 3" />
+        <path d="M17 6h3v2a3 3 0 0 1-3 3" />
+      </symbol>
+      <symbol id="ico-codex" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="12 2 20 7 20 17 12 22 4 17 4 7 12 2" />
+        <circle cx="12" cy="12" r="3.5" />
+      </symbol>
+      <symbol id="ico-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+      </symbol>
+      <symbol id="ico-coin" viewBox="0 0 24 24" fill="none">
+        <circle cx="12" cy="12" r="9" fill="#d99b38" stroke="#ffe59e" stroke-width="1.8" />
+        <rect x="9.2" y="9.2" width="5.6" height="5.6" fill="#181209" stroke="#ffe59e" stroke-width="1.3" />
+      </symbol>
+      <symbol id="ico-jade" viewBox="0 0 24 24" fill="none">
+        <polygon points="12,2 20,7 20,17 12,22 4,17 4,7" fill="#2ebd8e" stroke="#b5ffe5" stroke-width="1.7" />
+        <circle cx="12" cy="12" r="3.1" fill="#0f2229" stroke="#b5ffe5" stroke-width="1.3" />
+      </symbol>
+      <symbol id="ico-star" viewBox="0 0 24 24" fill="currentColor">
+        <polygon points="12 2.5 14.9 8.6 21.6 9.5 16.7 14.2 17.9 20.9 12 17.7 6.1 20.9 7.3 14.2 2.4 9.5 9.1 8.6" />
+      </symbol>
+      <symbol id="ico-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 11l9-7 9 7" />
+        <path d="M6 9.5V20h12V9.5" />
+        <path d="M10 20v-5h4v5" />
+      </symbol>
+      <symbol id="ico-cannon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="8" cy="17" r="3.5" />
+        <path d="M6 13.5L18.5 6l2.5 4-10.5 6.5" />
+        <path d="M3 20h13" />
+      </symbol>
+      <symbol id="ico-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 14L4 9l5-5" />
+        <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+      </symbol>
+      <symbol id="ico-compass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="9" />
+        <polygon points="16 8 14 14 8 16 10 10 16 8" />
+      </symbol>
+      <symbol id="ico-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M15 10l5-3v10l-5-3v-4z" />
+        <rect x="3" y="6" width="12" height="12" rx="2" />
+      </symbol>
+      <symbol id="ico-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="5" y="11" width="14" height="10" rx="2" />
+        <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+      </symbol>
+      <symbol id="ico-map" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6" />
+        <line x1="9" y1="3" x2="9" y2="18" />
+        <line x1="15" y1="6" x2="15" y2="21" />
+      </symbol>
+    </svg>
+
+    <div id="app">
+      <canvas id="webgl-canvas"></canvas>
+
+      <!-- Floating 3D Battle Callout Layer -->
+      <div id="callout-layer" class="callout-layer"></div>
+
+      <!-- Pre-Battle Commander / Puzzle Intro Banner -->
+      <div id="boss-intro-toast" class="boss-intro-toast hidden">
+        <div class="boss-badge" id="boss-intro-tag">楚汉战役</div>
+        <h3 id="boss-intro-title">西楚霸王 · 项羽</h3>
+        <p id="boss-intro-quote">“纵使十面楚歌，孤亦当斩将刈旗，决一死战！”</p>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- TACTICAL ASTROLABE & SEAL FORGE LOADING SCREEN            -->
+      <!-- ========================================================= -->
+      <div id="loading-overlay" class="loading-overlay">
+        <div class="loading-bg-grid"></div>
+        <div class="loading-forge-frame">
+          <!-- Ornate Corner Bronze Brackets -->
+          <span class="forge-corner tl"></span>
+          <span class="forge-corner tr"></span>
+          <span class="forge-corner bl"></span>
+          <span class="forge-corner br"></span>
+
+          <div class="astrolabe-wrap">
+            <svg class="astrolabe-svg ring-outer" viewBox="0 0 200 200">
+              <polygon
+                points="100,6 166,34 194,100 166,166 100,194 34,166 6,100 34,34"
+                fill="none"
+                stroke="rgba(236,192,98,0.42)"
+                stroke-width="1.8"
+              />
+              <circle cx="100" cy="100" r="82" fill="none" stroke="rgba(236,192,98,0.28)" stroke-width="1.5" stroke-dasharray="10 6" />
+              <g stroke="#ecc062" stroke-width="2.4" stroke-linecap="round">
+                <line x1="100" y1="10" x2="100" y2="22" />
+                <line x1="100" y1="178" x2="100" y2="190" />
+                <line x1="10" y1="100" x2="22" y2="100" />
+                <line x1="178" y1="100" x2="190" y2="100" />
+                <line x1="36" y1="36" x2="45" y2="45" />
+                <line x1="164" y1="36" x2="155" y2="45" />
+                <line x1="36" y1="164" x2="45" y2="155" />
+                <line x1="164" y1="164" x2="155" y2="155" />
+              </g>
+            </svg>
+
+            <svg class="astrolabe-svg ring-inner" viewBox="0 0 200 200">
+              <polygon
+                points="100,26 152,48 174,100 152,152 100,174 48,152 26,100 48,48"
+                fill="rgba(16,26,35,0.55)"
+                stroke="#d9a448"
+                stroke-width="2"
+              />
+              <polygon
+                points="100,36 145,55 164,100 145,145 100,164 55,145 36,100 55,55"
+                fill="none"
+                stroke="rgba(255,230,165,0.35)"
+                stroke-width="1"
+              />
+            </svg>
+
+            <div class="loading-seal-core">
+              <span class="seal-sub">楚漢兵符</span>
+              <span class="seal-char">帥</span>
+            </div>
+          </div>
+
+          <div class="loading-eyebrow">CHU-HAN TACTICS · 3D LOW-POLY DIORAMA</div>
+          <h1 class="loading-title">楚汉烽火：立体战棋录</h1>
+          <div class="loading-divider">
+            <span></span>
+            <i>◆</i>
+            <span></span>
+          </div>
+
+          <div class="loading-progress-header">
+            <span id="loading-status">正在唤醒 Draco 几何解码器与三军沙盘…</span>
+            <strong id="loading-pct">8%</strong>
+          </div>
+
+          <div class="loading-bar-chamfer">
+            <div id="loading-bar-fill" class="loading-bar-fill"></div>
+          </div>
+
+          <p id="loading-proverb" class="loading-proverb">
+            兵法云：「夫未战而庙算胜者，得算多也；以正合，以奇胜。」
+          </p>
+        </div>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- DIEGETIC FLOATING GAME HUD CORNERS (去网页通栏，释放天际)   -->
+      <!-- ========================================================= -->
+      <header class="hud-topbar">
+        <!-- Top-Left: Commander Crest & Return Banner -->
+        <div class="hud-cluster topbar-left">
+          <button id="btn-home-hub" class="hud-btn home-btn hidden" title="返回 3D 主城帅帐">
+            <svg class="ui-ico"><use href="#ico-home" /></svg>
+            <span>主城帅帐</span>
+          </button>
+          <div class="brand-plaque">
+            <div class="brand-seal">楚</div>
+            <div class="brand-block">
+              <span class="brand-badge">CHU-HAN WAR CHRONICLES</span>
+              <h1 class="brand-title">楚汉烽火 <small>立体战棋录</small></h1>
+            </div>
+          </div>
+        </div>
+
+        <!-- Top-Center: Floating Battle War-Drum Plaque (Visible in Match) -->
+        <div id="battle-center-status" class="hud-cluster battle-center-status hidden">
+          <span id="battle-stage-label" class="stage-pill">塞外演武</span>
+          <div id="turn-banner" class="turn-banner red-turn">
+            <span id="turn-seal-char" class="turn-seal-char">帥</span>
+            <span id="turn-text">红方行棋</span>
+            <span id="check-badge" class="check-badge hidden">將軍!</span>
+          </div>
+        </div>
+
+        <!-- Top-Right: Treasury Plaques & Command Medallions -->
+        <div class="hud-cluster topbar-right">
+          <div class="economy-bar">
+            <div class="eco-pill rank-pill" title="当前天梯统帅军衔与战力积分">
+              <span id="hud-rank-icon" class="rank-seal">铜</span>
+              <span id="hud-rank-title">百夫长</span>
+              <small id="hud-rank-elo">1050</small>
+            </div>
+            <div class="eco-pill" title="战役累计星章">
+              <svg class="ui-ico gold-ico"><use href="#ico-star" /></svg>
+              <span id="hud-stars">0/24</span>
+            </div>
+            <div class="eco-pill" title="虎符方孔铜钱（解锁沙盘、甲胄与特效）">
+              <svg class="ui-ico"><use href="#ico-coin" /></svg>
+              <span id="hud-coins">460</span>
+            </div>
+            <div class="eco-pill" title="传世战功玉璧（解锁典藏皮肤与特效）">
+              <svg class="ui-ico"><use href="#ico-jade" /></svg>
+              <span id="hud-jade">50</span>
+            </div>
+          </div>
+
+          <div class="topbar-btns">
+            <button id="btn-open-armory-top" class="hud-btn accent-btn" title="三军军械库藏馆">
+              <svg class="ui-ico"><use href="#ico-armory" /></svg>
+              <span>军械库</span>
+            </button>
+            <button id="btn-open-ach" class="hud-btn rel-btn" title="功勋悬赏大殿">
+              <svg class="ui-ico"><use href="#ico-trophy" /></svg>
+              <span>功勋</span>
+              <span id="ach-dot" class="notif-dot hidden"></span>
+            </button>
+            <button id="btn-inspector" class="hud-btn" title="360° 微距检视七军甲胄">
+              <svg class="ui-ico"><use href="#ico-codex" /></svg>
+              <span>兵鉴</span>
+            </button>
+            <button id="btn-open-settings" class="hud-btn" title="军机设置、画质帧率与兵法速查">
+              <svg class="ui-ico"><use href="#ico-gear" /></svg>
+              <span>军机</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- ========================================================= -->
+      <!-- 1. 3D LIVE DIORAMA MAIN TITLE HUB (主城帅帐大厅)           -->
+      <!-- ========================================================= -->
+      <section id="hub-screen" class="hub-screen">
+        <div class="hub-hero-panel chamfer-frame">
+          <div class="hub-header-row">
+            <div>
+              <div class="hub-eyebrow">3D LOW-POLY TACTICAL DIORAMA</div>
+              <h2 class="hub-headline">山河入局 · 执子定乾坤</h2>
+            </div>
+            <span class="hub-edition-seal">典藏战棋版</span>
+          </div>
+          <p class="hub-sub">
+            五大定制 3D 全景古战场 · 八章楚汉史诗战役 · 六大古谱绝杀残局 · 三军甲胄与火炮特效藏馆
+          </p>
+
+          <div class="hub-cards-grid">
+            <button id="card-campaign" class="hub-mode-card card-crimson">
+              <div class="card-emblem crimson-emblem">
+                <svg class="ui-ico-lg"><use href="#ico-swords" /></svg>
+              </div>
+              <div class="card-info">
+                <div class="card-tag">STORY CAMPAIGN</div>
+                <h3>楚汉战役 · 剧情闯关</h3>
+                <p>从斩蛇起义、暗度陈仓至垓下决战项羽，赢取三星免费解锁全新 3D 沙盘。</p>
+                <span id="hub-camp-prog" class="card-prog">进度：0 / 8 章 · ★ 0 / 24</span>
+              </div>
+            </button>
+
+            <button id="card-puzzles" class="hub-mode-card card-jade">
+              <div class="card-emblem jade-emblem">
+                <svg class="ui-ico-lg"><use href="#ico-scroll" /></svg>
+              </div>
+              <div class="card-info">
+                <div class="card-tag">ENDGAME TRIALS</div>
+                <h3>千古残局 · 奇门试炼</h3>
+                <p>精选马后炮、铁门栓、双车错、重炮叠翠等六大经典古谱杀局，限步破阵。</p>
+                <span id="hub-puz-prog" class="card-prog">已破：0 / 6 局</span>
+              </div>
+            </button>
+
+            <button id="card-skirmish" class="hub-mode-card card-slate">
+              <div class="card-emblem slate-emblem">
+                <svg class="ui-ico-lg"><use href="#ico-crown" /></svg>
+              </div>
+              <div class="card-info">
+                <div class="card-tag">RANKED &amp; SKIRMISH</div>
+                <h3>天梯排位 &amp; 自由演武</h3>
+                <p>冲击七阶统帅军衔，或任选五大 3D 沙盘进行人机博弈、双人同屏与观战。</p>
+                <span id="hub-rank-prog" class="card-prog">当前军衔：百夫长 (1050)</span>
+              </div>
+            </button>
+
+            <button id="card-armory" class="hub-mode-card card-gold">
+              <div class="card-emblem gold-emblem">
+                <svg class="ui-ico-lg"><use href="#ico-armory" /></svg>
+              </div>
+              <div class="card-info">
+                <div class="card-tag">IMPERIAL ARMORY</div>
+                <h3>三军军械库 · 外观藏馆</h3>
+                <p>装备黄金龙鳞甲、苍玉青铜军、九天紫电炮等传世外观与主题全景沙盘。</p>
+                <span id="hub-skin-prog" class="card-prog">装备：赤焰玄甲 · 赤焰轰天炮</span>
+              </div>
+            </button>
+          </div>
+
+          <div class="hub-quick-bar">
+            <div class="hub-map-preview-bar">
+              <span class="preview-lbl">
+                <svg class="ui-ico"><use href="#ico-map" /></svg>
+                全景沙盘切换：
+              </span>
+              <div id="hub-map-pills" class="pill-group"></div>
+            </div>
+            <button id="btn-hub-cannon-demo" class="hud-btn primary-btn">
+              <svg class="ui-ico"><use href="#ico-cannon" /></svg>
+              <span>实战演武：隔山轰炮</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- 2. IN-BATTLE TACTICAL HUD (战斗军机界面)                   -->
+      <!-- ========================================================= -->
+      <div id="battle-hud" class="hidden">
+        <!-- Left Tactical Command Panel -->
+        <aside class="hud-panel hud-left chamfer-frame">
+          <div class="panel-header">
+            <span id="battle-mode-title">军机处 · 战场指令</span>
+            <button id="btn-collapse-left" class="panel-collapse-btn" title="收起/展开军机匣">▾</button>
+          </div>
+          <div id="left-panel-body" class="panel-body">
+            <!-- Dynamic Mission / Objective Box -->
+            <div id="mission-box" class="mission-box">
+              <div id="mission-title" class="mission-title">三星军令目标</div>
+              <div id="mission-desc" class="mission-desc">正面击溃敌军统帅</div>
+            </div>
+
+            <!-- Game-Style 5-Map Chamfered Switcher (Replaces native OS <select>) -->
+            <div class="control-row">
+              <span class="control-label">当前立体全景沙盘</span>
+              <div id="battle-map-pills" class="pill-group full-pill-group"></div>
+            </div>
+
+            <div class="control-row">
+              <span class="control-label">战术观察机位</span>
+              <div class="pill-group full-pill-group" title="切换战术镜头机位">
+                <button class="cam-btn active" data-cam="diorama">斜视</button>
+                <button class="cam-btn" data-cam="red">红阵</button>
+                <button class="cam-btn" data-cam="top">俯瞰</button>
+                <button class="cam-btn" data-cam="black">黑阵</button>
+              </div>
+            </div>
+
+            <div class="action-grid">
+              <button id="btn-restart-battle" class="hud-btn primary-btn">
+                <svg class="ui-ico"><use href="#ico-swords" /></svg>
+                <span>重新列阵</span>
+              </button>
+              <button id="btn-undo" class="hud-btn">
+                <svg class="ui-ico"><use href="#ico-undo" /></svg>
+                <span>悔棋撤令</span>
+              </button>
+              <button id="btn-hint" class="hud-btn">
+                <svg class="ui-ico"><use href="#ico-compass" /></svg>
+                <span>军师锦囊</span>
+              </button>
+              <button id="btn-killcam" class="hud-btn active-toggle">
+                <svg class="ui-ico"><use href="#ico-camera" /></svg>
+                <span id="killcam-label">特写: 开</span>
+              </button>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="casualty-section">
+              <div class="casualty-title">缴获敌军将旗</div>
+              <div class="casualty-box">
+                <span class="faction-tag red-tag">红斩</span>
+                <div id="captured-by-red" class="captured-list">—</div>
+              </div>
+              <div class="casualty-box">
+                <span class="faction-tag black-tag">黑斩</span>
+                <div id="captured-by-black" class="captured-list">—</div>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Right Battle Chronicle & Evaluation Panel -->
+        <aside class="hud-panel hud-right chamfer-frame">
+          <div class="panel-header">
+            <span>军情战报 · 兵势推演</span>
+            <span id="move-counter" class="move-count-tag">第 1 回合</span>
+          </div>
+          <div class="panel-body">
+            <div class="eval-bar-wrap">
+              <div class="eval-labels">
+                <span>汉红兵势</span>
+                <span id="eval-text">均势 0.0</span>
+                <span>楚黑兵势</span>
+              </div>
+              <div class="eval-track">
+                <div id="eval-fill-red" class="eval-fill-red" style="width: 50%"></div>
+              </div>
+            </div>
+
+            <div id="move-history" class="move-history"></div>
+          </div>
+        </aside>
+
+        <footer id="battle-bottom-tip" class="hud-bottom-tip">
+          <span>左键点选兵种与落点</span>
+          <i>◆</i>
+          <span>左键拖拽环视 3D 全景沙盘</span>
+          <i>◆</i>
+          <span>滚轮微距缩放</span>
+          <i>◆</i>
+          <span>右键平移视野</span>
+        </footer>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- 3. CAMPAIGN CHAPTER SELECT MODAL (楚汉战役八大关卡)        -->
+      <!-- ========================================================= -->
+      <div id="campaign-modal" class="modal-backdrop hidden">
+        <div class="modal-window wide-modal chamfer-frame">
+          <div class="modal-header">
+            <div class="modal-title-group">
+              <span class="brand-badge">CHU-HAN HISTORICAL CAMPAIGN</span>
+              <h2>楚汉争霸 · 八大史诗战役</h2>
+            </div>
+            <button class="hud-btn modal-close" data-close="campaign-modal">✕ 收卷</button>
+          </div>
+          <div id="campaign-grid" class="stage-cards-grid"></div>
+        </div>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- 4. ENDGAME PUZZLES MODAL (千古残局六大试炼)                -->
+      <!-- ========================================================= -->
+      <div id="puzzle-modal" class="modal-backdrop hidden">
+        <div class="modal-window wide-modal chamfer-frame">
+          <div class="modal-header">
+            <div class="modal-title-group">
+              <span class="brand-badge">CLASSICAL ENDGAME TRIALS</span>
+              <h2>千古残局 · 奇门杀法试炼</h2>
+            </div>
+            <button class="hud-btn modal-close" data-close="puzzle-modal">✕ 收卷</button>
+          </div>
+          <div id="puzzle-grid" class="stage-cards-grid"></div>
+        </div>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- 5. RANKED & SKIRMISH SETUP MODAL (全游戏化分段兵牌选择器)  -->
+      <!-- ========================================================= -->
+      <div id="skirmish-modal" class="modal-backdrop hidden">
+        <div class="modal-window medium-modal chamfer-frame">
+          <div class="modal-header">
+            <div class="modal-title-group">
+              <span class="brand-badge">RANKED LADDER &amp; CUSTOM WARGAME</span>
+              <h2>天梯排位 &amp; 沙盘自由演武</h2>
+            </div>
+            <button class="hud-btn modal-close" data-close="skirmish-modal">✕ 收卷</button>
+          </div>
+
+          <div class="skirmish-body">
+            <div class="control-row">
+              <span class="control-label">选择演武赛制</span>
+              <div id="skirmish-type-group" class="game-choice-grid cols-2">
+                <button type="button" class="choice-plaque active" data-val="ranked">
+                  <strong>天梯排位赛</strong>
+                  <span>胜负结算统帅战力积分与铜钱玉璧</span>
+                </button>
+                <button type="button" class="choice-plaque" data-val="pve">
+                  <strong>自由人机演武</strong>
+                  <span>无段位压力，自由推演战术阵法</span>
+                </button>
+                <button type="button" class="choice-plaque" data-val="pvp">
+                  <strong>双人同屏对弈</strong>
+                  <span>本地好友执掌红黑双军面对面博弈</span>
+                </button>
+                <button type="button" class="choice-plaque" data-val="ava">
+                  <strong>双 AI 观战演武</strong>
+                  <span>自动沙盘推演，360° 观赏两军交锋</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="control-row" id="skirmish-side-row">
+              <span class="control-label">执掌三军阵营</span>
+              <div id="skirmish-side-group" class="game-choice-grid cols-2">
+                <button type="button" class="choice-plaque active" data-val="red">
+                  <strong>汉军执红先行 · 帥</strong>
+                  <span>正统赤甲金戈，先手抢占河界要津</span>
+                </button>
+                <button type="button" class="choice-plaque" data-val="black">
+                  <strong>楚军执黑后手 · 將</strong>
+                  <span>玄铁重铠霸王师，后发制人反戈一击</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="control-row" id="skirmish-diff-row">
+              <span class="control-label">敌军主帅棋力</span>
+              <div id="skirmish-diff-group" class="game-choice-grid cols-3">
+                <button type="button" class="choice-plaque" data-val="1">
+                  <strong>新兵巡营</strong>
+                  <span>胜 +18 分 / 100 钱</span>
+                </button>
+                <button type="button" class="choice-plaque active" data-val="2">
+                  <strong>校尉博弈</strong>
+                  <span>胜 +28 分 / 160 钱</span>
+                </button>
+                <button type="button" class="choice-plaque" data-val="3">
+                  <strong>大元帅深算</strong>
+                  <span>胜 +45 分 / 260 钱</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="control-row">
+              <span class="control-label">出征立体全景沙盘（点击实时切换 3D 背景世界）</span>
+              <div id="skirmish-map-list" class="skirmish-map-list"></div>
+            </div>
+
+            <div class="modal-footer-actions">
+              <button id="btn-start-skirmish" class="hud-btn primary-btn big-cta-btn">
+                <svg class="ui-ico"><use href="#ico-swords" /></svg>
+                <span>擂鼓升帐 · 挥师出征</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- 6. ARMORY COSMETIC SHOP MODAL (三军军械库商城)             -->
+      <!-- ========================================================= -->
+      <div id="armory-modal" class="modal-backdrop hidden">
+        <div class="modal-window wide-modal chamfer-frame">
+          <div class="modal-header">
+            <div class="modal-title-group">
+              <span class="brand-badge">IMPERIAL ARMORY &amp; TREASURY</span>
+              <h2>三军军械库 · 传世甲胄与全景沙盘藏馆</h2>
+            </div>
+            <div class="header-right-cluster">
+              <label class="vip-switch" title="一键解锁全部 5 大全景沙盘、传说甲胄与火炮特效">
+                <input type="checkbox" id="toggle-vip-unlock" class="sr-only-chk" />
+                <span class="game-switch-track"><span class="game-switch-thumb"></span></span>
+                <span>典藏全解锁体验</span>
+              </label>
+              <button class="hud-btn modal-close" data-close="armory-modal">✕ 收卷</button>
+            </div>
+          </div>
+
+          <div class="armory-tabs">
+            <button class="armory-tab active" data-tab="skins">军团甲胄涂装 (4)</button>
+            <button class="armory-tab" data-tab="vfx">火炮与刀光特效 (3)</button>
+            <button class="armory-tab" data-tab="maps">3D 全景战争沙盘 (5)</button>
+          </div>
+
+          <div id="armory-content" class="stage-cards-grid"></div>
+        </div>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- 7. ACHIEVEMENTS MODAL (功勋成就殿)                         -->
+      <!-- ========================================================= -->
+      <div id="achievements-modal" class="modal-backdrop hidden">
+        <div class="modal-window medium-modal chamfer-frame">
+          <div class="modal-header">
+            <div class="modal-title-group">
+              <span class="brand-badge">HALL OF VALOR &amp; BOUNTIES</span>
+              <h2>功勋悬赏殿 · 军功封赏</h2>
+            </div>
+            <button class="hud-btn modal-close" data-close="achievements-modal">✕ 收卷</button>
+          </div>
+          <div id="achievements-list" class="achievements-list"></div>
+        </div>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- 8. SETTINGS, PERFORMANCE TELEMETRY & CODEX MODAL           -->
+      <!-- ========================================================= -->
+      <div id="settings-modal" class="modal-backdrop hidden">
+        <div class="modal-window medium-modal chamfer-frame">
+          <div class="modal-header">
+            <div class="modal-title-group">
+              <span class="brand-badge">ENGINE TELEMETRY &amp; TACTICAL CODEX</span>
+              <h2>军机设置 · 性能监控与七军兵法</h2>
+            </div>
+            <button class="hud-btn modal-close" data-close="settings-modal">✕ 收卷</button>
+          </div>
+
+          <div class="settings-body">
+            <!-- Real-time 3D Engine Performance Telemetry Bar -->
+            <div class="perf-telemetry-bar">
+              <div class="perf-metric">
+                <span class="perf-lbl">实时渲染帧率</span>
+                <strong id="perf-fps-val">60 FPS</strong>
+              </div>
+              <div class="perf-metric">
+                <span class="perf-lbl">GPU 绘制调用</span>
+                <strong id="perf-draws-val">-- Draws</strong>
+              </div>
+              <div class="perf-metric">
+                <span class="perf-lbl">几何压缩管线</span>
+                <strong>Draco + 半分辨率 AO</strong>
+              </div>
+            </div>
+
+            <div class="settings-group">
+              <h3>视听与渲染管线开关</h3>
+              <label class="setting-line">
+                <span>古风战鼓古琴雅乐 (BGM)</span>
+                <span class="switch-wrap">
+                  <input type="checkbox" id="chk-bgm" class="sr-only-chk" checked />
+                  <span class="game-switch-track"><span class="game-switch-thumb"></span></span>
+                </span>
+              </label>
+              <label class="setting-line">
+                <span>战场金铁交鸣与攻城重炮音效 (SFX)</span>
+                <span class="switch-wrap">
+                  <input type="checkbox" id="chk-sfx" class="sr-only-chk" checked />
+                  <span class="game-switch-track"><span class="game-switch-thumb"></span></span>
+                </span>
+              </label>
+              <label class="setting-line">
+                <span>N8AO 半分辨率环境光遮蔽与辉光后处理</span>
+                <span class="switch-wrap">
+                  <input type="checkbox" id="chk-hq" class="sr-only-chk" checked />
+                  <span class="game-switch-track"><span class="game-switch-thumb"></span></span>
+                </span>
+              </label>
+              <label class="setting-line">
+                <span>隔山轰炮与斩将电影特写镜头推进</span>
+                <span class="switch-wrap">
+                  <input type="checkbox" id="chk-killcam" class="sr-only-chk" checked />
+                  <span class="game-switch-track"><span class="game-switch-thumb"></span></span>
+                </span>
+              </label>
+            </div>
+
+            <div class="settings-group">
+              <h3>七大立体兵种战法速查</h3>
+              <div class="codex-grid">
+                <div><strong>帥/將</strong>：九宫之内直行一格，双帅不可同列照面（飞将禁令）。</div>
+                <div><strong>仕/士</strong>：九宫之内斜行一格，贴身护卫中军王帐。</div>
+                <div><strong>相/象</strong>：飞田字对角两格，不可逾越楚河，田心有子则塞象眼。</div>
+                <div><strong>馬</strong>：走日字突袭，出发正方向紧邻有子则蹩马腿。</div>
+                <div><strong>車</strong>：横竖直线驰骋无阻，攻城拔寨战力最强。</div>
+                <div><strong>炮</strong>：平动同车直行；吃子须隔一子高抛轰击（隔山打炮）。</div>
+                <div><strong>兵/卒</strong>：未渡河仅能直进；过河后可前行或左右横扫，永不后退。</div>
+              </div>
+            </div>
+
+            <div class="settings-footer">
+              <button id="btn-reset-save" class="hud-btn">重置本地军功存档</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- 9. 360° UNIT INSPECTOR DRAWER (360° 兵种图鉴微距台)        -->
+      <!-- ========================================================= -->
+      <div id="inspector-modal" class="inspector-modal hidden">
+        <div class="inspector-card chamfer-frame">
+          <div class="inspector-header">
+            <div>
+              <span class="brand-badge">360° UNIT ANATOMY &amp; EQUIPPED ARMOR SKIN</span>
+              <h2 id="inspector-title">红方统帅 · 帥 [赤焰玄甲]</h2>
+            </div>
+            <button id="btn-close-inspector" class="hud-btn">✕ 退出兵鉴台</button>
+          </div>
+          <p id="inspector-desc" class="inspector-desc"></p>
+          <div class="inspector-controls">
+            <div class="pill-group">
+              <button class="insp-faction-btn active" data-faction="red">汉红军团</button>
+              <button class="insp-faction-btn" data-faction="black">楚黑军团</button>
+            </div>
+            <div class="pill-group">
+              <button class="insp-class-btn active" data-type="general">帥/將</button>
+              <button class="insp-class-btn" data-type="horse">馬</button>
+              <button class="insp-class-btn" data-type="cannon">炮</button>
+              <button class="insp-class-btn" data-type="chariot">車</button>
+              <button class="insp-class-btn" data-type="elephant">相/象</button>
+              <button class="insp-class-btn" data-type="advisor">仕/士</button>
+              <button class="insp-class-btn" data-type="soldier">兵/卒</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- 10. POST-MATCH STAR & REWARD SETTLEMENT MODAL (战报结算屏) -->
+      <!-- ========================================================= -->
+      <div id="gameover-modal" class="gameover-modal hidden">
+        <div class="gameover-card chamfer-frame">
+          <div id="gameover-seal" class="gameover-seal">凱</div>
+          <h2 id="gameover-title">大获全胜 · 凯旋而归！</h2>
+          <p id="gameover-subtitle">绝杀破阵，定鼎楚河汉界</p>
+
+          <div id="settlement-stars" class="settlement-stars hidden">
+            <span class="star-icon">★</span>
+            <span class="star-icon">★</span>
+            <span class="star-icon">★</span>
+          </div>
+
+          <div id="settlement-objectives" class="settlement-objectives hidden"></div>
+
+          <div id="settlement-rewards" class="settlement-rewards"></div>
+
+          <div class="gameover-actions">
+            <button id="btn-next-stage" class="hud-btn primary-btn hidden">进军下一章</button>
+            <button id="btn-rematch" class="hud-btn primary-btn">重整旗鼓再战</button>
+            <button id="btn-settlement-hub" class="hud-btn">凯旋返回主城</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
