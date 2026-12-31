@@ -103,6 +103,7 @@ class CommercialXiangqiProduct {
   private selectedCoord: Coord | null = null;
   private currentLegalMoves: XiangqiMove[] = [];
   private isBusyAnimating = false;
+  private boardEpoch = 0;
   private aiReqCounter = 0;
   private pendingHintReqId = -1;
   private activeAiTurnReqId = -1;
@@ -208,6 +209,8 @@ class CommercialXiangqiProduct {
       this.online.leaveOnlineMatch();
     }
     this.cancelPendingAi();
+    this.boardEpoch++;
+    this.diorama.cancelActiveAnimations();
     this.isBusyAnimating = false;
     this.sessionKind = 'hub';
     this.activeCampaign = null;
@@ -369,6 +372,8 @@ class CommercialXiangqiProduct {
     if (this.sessionKind !== 'online' || !this.online.round) return;
     const round = this.online.round;
     document.getElementById('gameover-modal')!.classList.add('hidden');
+    this.boardEpoch++;
+    this.diorama.cancelActiveAnimations();
     this.isBusyAnimating = false;
     this.clearSelection();
 
@@ -411,8 +416,11 @@ class CommercialXiangqiProduct {
       return;
     }
     const round = this.online.round;
+    const myEpoch = this.boardEpoch;
     while (
       this.sessionKind === 'online' &&
+      this.online.round === round &&
+      this.boardEpoch === myEpoch &&
       !this.isBusyAnimating &&
       this.game.history.length < round.moves.length
     ) {
@@ -427,6 +435,8 @@ class CommercialXiangqiProduct {
 
     if (
       this.sessionKind === 'online' &&
+      this.online.round === round &&
+      this.boardEpoch === myEpoch &&
       round.finished &&
       this.game.history.length === round.moves.length &&
       document.getElementById('gameover-modal')!.classList.contains('hidden')
@@ -442,6 +452,8 @@ class CommercialXiangqiProduct {
     toastQuote?: string,
     toastThumbUrl?: string
   ): void {
+    this.boardEpoch++;
+    this.diorama.cancelActiveAnimations();
     this.isBusyAnimating = false;
     this.clearSelection();
     this.diorama.vfx.showLastMove(null, null);
@@ -594,7 +606,8 @@ class CommercialXiangqiProduct {
       return Boolean(
         this.online.isAvailable &&
           this.online.round?.myTurn &&
-          this.game.turn === this.playerSide
+          this.game.turn === this.playerSide &&
+          this.game.history.length === this.online.round.moves.length
       );
     }
     if (this.sessionKind === 'pvp') return true;
@@ -646,31 +659,51 @@ class CommercialXiangqiProduct {
 
   private async executeMove(rawMove: XiangqiMove): Promise<void> {
     if (this.isBusyAnimating) return;
+    const myEpoch = this.boardEpoch;
     this.isBusyAnimating = true;
-    this.clearSelection();
-    this.diorama.vfx.showHintMove(null);
+    let animFailed = false;
+    try {
+      this.clearSelection();
+      this.diorama.vfx.showHintMove(null);
 
-    const finalized = this.game.makeMove(rawMove);
-    this.diorama.vfx.showLastMove(finalized.from, finalized.to);
+      const finalized = this.game.makeMove(rawMove);
+      this.diorama.vfx.showLastMove(finalized.from, finalized.to);
 
-    if (finalized.captured && finalized.faction === this.playerSide) {
-      if (finalized.pieceType === 'cannon' && finalized.screenCoord) {
-        this.progression.data.cannonKills += 1;
-      } else if (finalized.pieceType === 'horse') {
-        this.progression.data.cavalryKills += 1;
+      if (finalized.captured && finalized.faction === this.playerSide) {
+        if (finalized.pieceType === 'cannon' && finalized.screenCoord) {
+          this.progression.data.cannonKills += 1;
+        } else if (finalized.pieceType === 'horse') {
+          this.progression.data.cavalryKills += 1;
+        }
+        this.progression.save();
       }
-      this.progression.save();
+
+      await this.diorama.animateMove(finalized, {
+        onStepSound: (isHorse) => this.sound.playStep(isHorse),
+        onCannonFireSound: () => this.sound.playCannonFire(),
+        onCannonHitSound: () => this.sound.playCannonExplosion(),
+        onMeleeHitSound: () => this.sound.playMeleeClash(),
+        onCallout: (pos, text) => this.spawnFloatingCallout(pos, text),
+      });
+    } catch (err) {
+      animFailed = true;
+      console.error('animateMove failed, reconciling board state:', err);
+    } finally {
+      if (myEpoch === this.boardEpoch) {
+        this.isBusyAnimating = false;
+      }
     }
 
-    await this.diorama.animateMove(finalized, {
-      onStepSound: (isHorse) => this.sound.playStep(isHorse),
-      onCannonFireSound: () => this.sound.playCannonFire(),
-      onCannonHitSound: () => this.sound.playCannonExplosion(),
-      onMeleeHitSound: () => this.sound.playMeleeClash(),
-      onCallout: (pos, text) => this.spawnFloatingCallout(pos, text),
-    });
+    if (myEpoch !== this.boardEpoch) {
+      return;
+    }
 
-    this.isBusyAnimating = false;
+    if (animFailed || !this.diorama.isSyncedWithPieces(this.game.pieces)) {
+      this.diorama.syncPieces(this.game.pieces);
+      const prev = this.game.history[this.game.history.length - 1]?.move;
+      this.diorama.vfx.showLastMove(prev?.from ?? null, prev?.to ?? null);
+    }
+
     this.refreshBattleHud();
     this.refreshCurrenciesAndBadges();
 

@@ -140,6 +140,8 @@ export class DioramaScene {
   } | null = null;
 
   private shakeIntensity = 0;
+  private syncEpoch = 0;
+  private activeTweenCancels = new Set<() => void>();
   private clock = new THREE.Clock();
 
   public onCellClicked?: (coord: Coord) => void;
@@ -702,8 +704,32 @@ export class DioramaScene {
     }
   }
 
+  public cancelActiveAnimations(): void {
+    this.syncEpoch++;
+    for (const cancel of Array.from(this.activeTweenCancels)) {
+      cancel();
+    }
+    this.activeTweenCancels.clear();
+    this.vfx.cancelTransientEffects();
+  }
+
+  public isSyncedWithPieces(pieces: Piece[]): boolean {
+    if (this.actors.size !== pieces.length || this.unitHitProxies.length !== pieces.length) {
+      return false;
+    }
+    for (const p of pieces) {
+      const act = this.actors.get(p.id);
+      if (!act || act.file !== p.file || act.rank !== p.rank) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   public syncPieces(pieces: Piece[]): void {
+    this.cancelActiveAnimations();
     this.currentPiecesSnapshot = pieces.map((p) => ({ ...p }));
+    this.hoverRing.visible = false;
     for (const actor of this.actors.values()) {
       this.unitsGroup.remove(actor.root);
     }
@@ -813,120 +839,143 @@ export class DioramaScene {
       onCallout?: (worldPos: THREE.Vector3, text: string) => void;
     } = {}
   ): Promise<void> {
+    const epoch = this.syncEpoch;
     const actor = this.actors.get(move.pieceId);
     if (!actor) return;
 
     actor.isAnimating = true;
     this.setActorArticulated(actor, true);
     const startPos = actor.root.position.clone();
+    startPos.y = 0;
     const endPos = new THREE.Vector3(...boardToWorld(move.to.file, move.to.rank));
     const delta = endPos.clone().sub(startPos);
+    delta.y = 0;
+    const knockDir = delta.lengthSq() > 1e-6 ? delta.clone().normalize() : new THREE.Vector3(0, 0, 1);
     const moveYaw = Math.atan2(delta.x, delta.z);
     const victim = move.captured ? this.actors.get(move.captured.id) : undefined;
 
     let restoreCam: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
-    if (this.killCamEnabled && move.captured && !this.isInspecting && !this.isTitleHubOrbit) {
-      restoreCam = {
-        pos: this.camera.position.clone(),
-        target: this.controls.target.clone(),
-      };
-      const focusMid = startPos.clone().lerp(endPos, 0.68);
-      const camOffset = this.camera.position
-        .clone()
-        .sub(this.controls.target)
-        .normalize()
-        .multiplyScalar(15.5);
-      this.tweenCameraTo(focusMid.clone().add(camOffset), focusMid, 0.34);
-    }
-
-    if (move.pieceType === 'cannon' && move.captured && move.screenCoord) {
-      actor.root.rotation.y = moveYaw;
-
-      await this.runTween(0.24, (u) => {
-        if (actor.barrelPivot) {
-          actor.barrelPivot.rotation.x = THREE.MathUtils.lerp(-0.16, -0.58, u);
-        }
-        if (actor.armLPivot) {
-          actor.armLPivot.rotation.x = -0.65 * u;
-        }
-      });
-
-      callbacks.onCannonFireSound?.();
-      callbacks.onCallout?.(startPos.clone().add(new THREE.Vector3(0, 1.45, 0)), '隔山轰击！');
-      this.triggerCameraShake(0.2);
-
-      this.runTween(0.32, (u) => {
-        const kick = Math.sin(u * Math.PI) * 0.24;
-        if (actor.carriagePivot) {
-          actor.carriagePivot.position.z = -kick;
-        }
-        for (const w of actor.wheels) {
-          w.rotation.x = -kick * 4.5;
-        }
-      });
-
-      const muzzlePos = startPos
-        .clone()
-        .add(new THREE.Vector3(Math.sin(moveYaw) * 0.35, 0.38, Math.cos(moveYaw) * 0.35));
-
-      await this.vfx.playCannonBombardment(muzzlePos, endPos, 0.62, () => {
-        callbacks.onCannonHitSound?.();
-        this.triggerCameraShake(0.36);
-        if (victim) {
-          this.launchKnockbackCorpse(victim, delta.clone().normalize());
-        }
-      });
-
-      if (actor.barrelPivot) actor.barrelPivot.rotation.x = -0.16;
-      await this.marchActorAlong(actor, startPos, endPos, moveYaw, 0.44, callbacks.onStepSound);
-    } else {
-      const stopPos = victim
-        ? endPos.clone().sub(delta.clone().normalize().multiplyScalar(0.58))
-        : endPos;
-      const dist = startPos.distanceTo(stopPos);
-      const marchDur = Math.min(0.68, Math.max(0.24, dist * 0.11));
-
-      if (move.pieceType === 'horse' && victim) {
-        callbacks.onCallout?.(startPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '铁骑破阵！');
-      } else if (move.pieceType === 'chariot' && victim) {
-        callbacks.onCallout?.(startPos.clone().add(new THREE.Vector3(0, 1.45, 0)), '战车冲锋！');
+    try {
+      if (this.killCamEnabled && move.captured && !this.isInspecting && !this.isTitleHubOrbit) {
+        restoreCam = {
+          pos: this.camTween ? this.camTween.toPos.clone() : this.camera.position.clone(),
+          target: this.camTween ? this.camTween.toTarget.clone() : this.controls.target.clone(),
+        };
+        const focusMid = startPos.clone().lerp(endPos, 0.68);
+        const camOffset = restoreCam.pos
+          .clone()
+          .sub(restoreCam.target)
+          .normalize()
+          .multiplyScalar(15.5);
+        this.tweenCameraTo(focusMid.clone().add(camOffset), focusMid, 0.34);
       }
 
-      await this.marchActorAlong(actor, startPos, stopPos, moveYaw, marchDur, callbacks.onStepSound);
+      if (move.pieceType === 'cannon' && move.captured && move.screenCoord) {
+        actor.root.rotation.y = moveYaw;
 
-      if (victim) {
-        await this.performMeleeStrike(actor, victim, endPos, moveYaw, delta.clone().normalize(), () => {
-          callbacks.onMeleeHitSound?.();
+        await this.runTween(0.24, (u) => {
+          if (epoch !== this.syncEpoch) return;
+          if (actor.barrelPivot) {
+            actor.barrelPivot.rotation.x = THREE.MathUtils.lerp(-0.16, -0.58, u);
+          }
+          if (actor.armLPivot) {
+            actor.armLPivot.rotation.x = -0.65 * u;
+          }
         });
-        await this.marchActorAlong(actor, stopPos, endPos, moveYaw, 0.16);
+        if (epoch !== this.syncEpoch) return;
+
+        callbacks.onCannonFireSound?.();
+        callbacks.onCallout?.(startPos.clone().add(new THREE.Vector3(0, 1.45, 0)), '隔山轰击！');
+        this.triggerCameraShake(0.2);
+
+        void this.runTween(0.32, (u) => {
+          if (epoch !== this.syncEpoch) return;
+          const kick = Math.sin(u * Math.PI) * 0.24;
+          if (actor.carriagePivot) {
+            actor.carriagePivot.position.z = -kick;
+          }
+          for (const w of actor.wheels) {
+            w.rotation.x = -kick * 4.5;
+          }
+        });
+
+        const muzzlePos = startPos
+          .clone()
+          .add(new THREE.Vector3(Math.sin(moveYaw) * 0.35, 0.38, Math.cos(moveYaw) * 0.35));
+
+        await this.vfx.playCannonBombardment(muzzlePos, endPos, 0.62, () => {
+          if (epoch !== this.syncEpoch) return;
+          callbacks.onCannonHitSound?.();
+          this.triggerCameraShake(0.36);
+          if (victim) {
+            this.launchKnockbackCorpse(victim, knockDir);
+          }
+        });
+        if (epoch !== this.syncEpoch) return;
+
+        if (actor.barrelPivot) actor.barrelPivot.rotation.x = -0.16;
+        await this.marchActorAlong(actor, startPos, endPos, moveYaw, 0.44, callbacks.onStepSound);
+        if (epoch !== this.syncEpoch) return;
+      } else {
+        const stopPos = victim
+          ? endPos.clone().sub(knockDir.clone().multiplyScalar(0.58))
+          : endPos;
+        const dist = startPos.distanceTo(stopPos);
+        const marchDur = Math.min(0.68, Math.max(0.24, dist * 0.11));
+
+        if (move.pieceType === 'horse' && victim) {
+          callbacks.onCallout?.(startPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '铁骑破阵！');
+        } else if (move.pieceType === 'chariot' && victim) {
+          callbacks.onCallout?.(startPos.clone().add(new THREE.Vector3(0, 1.45, 0)), '战车冲锋！');
+        }
+
+        await this.marchActorAlong(actor, startPos, stopPos, moveYaw, marchDur, callbacks.onStepSound);
+        if (epoch !== this.syncEpoch) return;
+
+        if (victim) {
+          await this.performMeleeStrike(actor, victim, endPos, moveYaw, knockDir, () => {
+            if (epoch !== this.syncEpoch) return;
+            callbacks.onMeleeHitSound?.();
+          });
+          if (epoch !== this.syncEpoch) return;
+          await this.marchActorAlong(actor, stopPos, endPos, moveYaw, 0.16);
+          if (epoch !== this.syncEpoch) return;
+        }
       }
-    }
 
-    const targetYaw = actor.baseYaw;
-    const startYaw = actor.root.rotation.y;
-    await this.runTween(0.18, (u) => {
-      actor.root.rotation.y = lerpAngle(startYaw, targetYaw, u);
-    });
+      const targetYaw = actor.baseYaw;
+      const startYaw = actor.root.rotation.y;
+      await this.runTween(0.18, (u) => {
+        if (epoch !== this.syncEpoch) return;
+        actor.root.rotation.y = lerpAngle(startYaw, targetYaw, u);
+      });
+      if (epoch !== this.syncEpoch) return;
 
-    actor.file = move.to.file;
-    actor.rank = move.to.rank;
-    actor.isAnimating = false;
-    this.resetActorLimbs(actor);
-    this.setActorArticulated(actor, false);
+      actor.file = move.to.file;
+      actor.rank = move.to.rank;
 
-    // Keep internal snapshot coordinates up to date for skin hot-swapping!
-    this.currentPiecesSnapshot = this.currentPiecesSnapshot.filter(
-      (p) => p.id !== move.captured?.id
-    );
-    const snap = this.currentPiecesSnapshot.find((p) => p.id === move.pieceId);
-    if (snap) {
-      snap.file = move.to.file;
-      snap.rank = move.to.rank;
-    }
+      // Keep internal snapshot coordinates up to date for skin hot-swapping!
+      this.currentPiecesSnapshot = this.currentPiecesSnapshot.filter(
+        (p) => p.id !== move.captured?.id
+      );
+      const snap = this.currentPiecesSnapshot.find((p) => p.id === move.pieceId);
+      if (snap) {
+        snap.file = move.to.file;
+        snap.rank = move.to.rank;
+      }
 
-    if (restoreCam) {
-      await new Promise((r) => setTimeout(r, 200));
-      this.tweenCameraTo(restoreCam.pos, restoreCam.target, 0.42);
+      if (restoreCam && !this.isInspecting && !this.isTitleHubOrbit) {
+        await this.waitCancellable(200);
+        if (epoch === this.syncEpoch && !this.isInspecting && !this.isTitleHubOrbit) {
+          this.tweenCameraTo(restoreCam.pos, restoreCam.target, 0.42);
+        }
+      }
+    } finally {
+      if (epoch === this.syncEpoch && this.actors.get(actor.pieceId) === actor) {
+        actor.isAnimating = false;
+        this.resetActorLimbs(actor);
+        this.setActorArticulated(actor, false);
+      }
     }
   }
 
@@ -1035,6 +1084,8 @@ export class DioramaScene {
   }
 
   private launchKnockbackCorpse(victim: UnitActor, dir: THREE.Vector3): void {
+    // Guard against stale animations deleting a newly respawned piece with the same pieceId
+    if (this.actors.get(victim.pieceId) !== victim) return;
     this.actors.delete(victim.pieceId);
     const proxy = victim.root.getObjectByName('HitProxy');
     if (proxy) {
@@ -1321,24 +1372,61 @@ export class DioramaScene {
     };
   }
 
+  private waitCancellable(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      let done = false;
+      const timer = window.setTimeout(() => finish(), ms);
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        this.activeTweenCancels.delete(finish);
+        resolve();
+      };
+      this.activeTweenCancels.add(finish);
+    });
+  }
+
   private runTween(durationSec: number, onUpdate: (u: number) => void): Promise<void> {
     return new Promise((resolve) => {
       let elapsed = 0;
       let prev = performance.now();
+      let rafId = 0;
+      let settled = false;
+
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        this.activeTweenCancels.delete(finish);
+        resolve();
+      };
+
+      this.activeTweenCancels.add(finish);
+
       const step = () => {
-        const now = performance.now();
-        const dt = Math.min(0.05, (now - prev) / 1000);
-        prev = now;
-        elapsed += dt;
-        const u = Math.min(1.0, elapsed / Math.max(0.001, durationSec));
-        onUpdate(u);
-        if (u < 1.0) {
-          requestAnimationFrame(step);
-        } else {
-          resolve();
+        if (settled) return;
+        try {
+          const now = performance.now();
+          const dt = Math.max(0, Math.min(0.05, (now - prev) / 1000));
+          prev = now;
+          elapsed += dt;
+          const u = Math.min(1.0, elapsed / Math.max(0.001, durationSec));
+          onUpdate(u);
+          if (u < 1.0) {
+            rafId = requestAnimationFrame(step);
+          } else {
+            finish();
+          }
+        } catch (err) {
+          console.error('Tween update error:', err);
+          finish();
         }
       };
-      requestAnimationFrame(step);
+      rafId = requestAnimationFrame(step);
     });
   }
 

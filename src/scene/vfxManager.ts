@@ -55,6 +55,7 @@ export class VfxManager {
   private hintMeshes: THREE.Object3D[] = [];
 
   private activeArcMeshes: { obj: THREE.Object3D; age: number; maxAge: number }[] = [];
+  private activeCannonCancels = new Set<() => void>();
   private explosionLight: THREE.PointLight;
 
   constructor() {
@@ -218,9 +219,31 @@ export class VfxManager {
     }
   }
 
+  private disposeIndicatorMaterials(obj: THREE.Object3D): void {
+    const mats = new Set<THREE.Material>();
+    obj.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        if (Array.isArray(child.material)) {
+          for (const m of child.material) mats.add(m);
+        } else if (child.material) {
+          mats.add(child.material);
+        }
+      }
+    });
+    for (const m of mats) m.dispose();
+  }
+
+  public cancelTransientEffects(): void {
+    for (const cancel of Array.from(this.activeCannonCancels)) {
+      cancel();
+    }
+    this.activeCannonCancels.clear();
+  }
+
   public showSelectionAndLegalMoves(selected: Coord | null, legalMoves: XiangqiMove[]): void {
     for (const item of this.moveMarkerMeshes) {
       this.indicatorGroup.remove(item.mesh);
+      this.disposeIndicatorMaterials(item.mesh);
     }
     this.moveMarkerMeshes = [];
 
@@ -295,6 +318,7 @@ export class VfxManager {
   public showLastMove(from: Coord | null, to: Coord | null): void {
     for (const m of this.lastMoveMeshes) {
       this.indicatorGroup.remove(m);
+      this.disposeIndicatorMaterials(m);
     }
     this.lastMoveMeshes = [];
     if (!from || !to) return;
@@ -330,6 +354,10 @@ export class VfxManager {
   public showHintMove(move: XiangqiMove | null): void {
     for (const m of this.hintMeshes) {
       this.indicatorGroup.remove(m);
+      if (m instanceof THREE.Mesh && m.geometry !== this.outerRingGeo) {
+        m.geometry.dispose();
+      }
+      this.disposeIndicatorMaterials(m);
     }
     this.hintMeshes = [];
     if (!move) return;
@@ -419,67 +447,109 @@ export class VfxManager {
       let elapsed = 0;
       let lastPuffStep = -1;
       let lastTs = performance.now();
+      let rafId = 0;
+      let settled = false;
 
-      const stepFrame = () => {
-        const now = performance.now();
-        const dt = Math.min(0.05, (now - lastTs) / 1000);
-        lastTs = now;
-        elapsed += dt;
-
-        const t = Math.min(1.0, elapsed / durationSec);
-        const curPos = curve.getPoint(t);
-        ballMesh.position.copy(curPos);
-        ballMesh.rotation.x += dt * 10;
-        ballMesh.rotation.z += dt * 8;
-
-        this.explosionLight.position.copy(curPos).add(new THREE.Vector3(0, 0.25, 0));
-        this.explosionLight.intensity = 6.8;
-
-        const puffIdx = Math.floor(t * 14);
-        if (puffIdx > lastPuffStep && t < 0.88) {
-          lastPuffStep = puffIdx;
-          this.spawnSmokePuff(
-            curPos,
-            t < 0.28 ? skin.arcColor : skin.smokeTint,
-            0.13 + (1.0 - t) * 0.06,
-            0.3,
-            1.15
-          );
+      const finish = (triggerImpact: boolean) => {
+        if (settled) return;
+        settled = true;
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
         }
-
-        if (t > 0.06) {
-          if (arcMesh) {
-            arcMesh.geometry.dispose();
-            this.transientGroup.remove(arcMesh);
-          }
-          const pts: THREE.Vector3[] = [];
-          const segs = 18;
-          const tStart = Math.max(0.0, t - 0.68);
-          for (let i = 0; i <= segs; i++) {
-            const u = tStart + (t - tStart) * (i / segs);
-            pts.push(curve.getPoint(u));
-          }
-          const subCurve = new THREE.CatmullRomCurve3(pts);
-          const tubeGeo = new THREE.TubeGeometry(subCurve, 18, 0.036, 5, false);
-          arcMesh = new THREE.Mesh(tubeGeo, arcMat);
-          this.transientGroup.add(arcMesh);
-        }
-
-        if (t < 1.0) {
-          requestAnimationFrame(stepFrame);
-        } else {
-          this.transientGroup.remove(ballMesh);
-          ballMat.dispose();
+        this.activeCannonCancels.delete(cancel);
+        this.transientGroup.remove(ballMesh);
+        ballMat.dispose();
+        if (triggerImpact) {
           if (arcMesh) {
             this.activeArcMeshes.push({ obj: arcMesh, age: 0, maxAge: 0.65 });
+          } else {
+            arcMat.dispose();
           }
-          this.spawnStarburstExplosion(impactPt);
-          onImpact();
-          resolve();
+          try {
+            this.spawnStarburstExplosion(impactPt);
+          } catch (err) {
+            console.error('Cannon explosion VFX error:', err);
+          }
+          try {
+            onImpact();
+          } catch (err) {
+            console.error('Cannon impact callback error:', err);
+          }
+        } else {
+          if (arcMesh) {
+            this.transientGroup.remove(arcMesh);
+            arcMesh.geometry.dispose();
+          }
+          arcMat.dispose();
+        }
+        resolve();
+      };
+
+      const cancel = () => finish(false);
+      this.activeCannonCancels.add(cancel);
+
+      const safeDur = Math.max(0.05, durationSec);
+
+      const stepFrame = () => {
+        if (settled) return;
+        try {
+          const now = performance.now();
+          const dt = Math.max(0, Math.min(0.05, (now - lastTs) / 1000));
+          lastTs = now;
+          elapsed += dt;
+
+          const t = Math.min(1.0, elapsed / safeDur);
+          const curPos = curve.getPoint(t);
+          ballMesh.position.copy(curPos);
+          ballMesh.rotation.x += dt * 10;
+          ballMesh.rotation.z += dt * 8;
+
+          this.explosionLight.position.copy(curPos).add(new THREE.Vector3(0, 0.25, 0));
+          this.explosionLight.intensity = 6.8;
+
+          const puffIdx = Math.floor(t * 14);
+          if (puffIdx > lastPuffStep && t < 0.88) {
+            lastPuffStep = puffIdx;
+            this.spawnSmokePuff(
+              curPos,
+              t < 0.28 ? skin.arcColor : skin.smokeTint,
+              0.13 + (1.0 - t) * 0.06,
+              0.3,
+              1.15
+            );
+          }
+
+          if (t > 0.06) {
+            if (arcMesh) {
+              arcMesh.geometry.dispose();
+              this.transientGroup.remove(arcMesh);
+            }
+            const pts: THREE.Vector3[] = [];
+            const segs = 18;
+            const tStart = Math.max(0.0, t - 0.68);
+            for (let i = 0; i <= segs; i++) {
+              const u = tStart + (t - tStart) * (i / segs);
+              pts.push(curve.getPoint(u));
+            }
+            const subCurve = new THREE.CatmullRomCurve3(pts);
+            const tubeGeo = new THREE.TubeGeometry(subCurve, 18, 0.036, 5, false);
+            arcMesh = new THREE.Mesh(tubeGeo, arcMat);
+            this.transientGroup.add(arcMesh);
+          }
+
+          if (t < 1.0) {
+            rafId = requestAnimationFrame(stepFrame);
+          } else {
+            finish(true);
+          }
+        } catch (err) {
+          console.error('Cannon bombardment step error:', err);
+          finish(true);
         }
       };
 
-      requestAnimationFrame(stepFrame);
+      rafId = requestAnimationFrame(stepFrame);
     });
   }
 

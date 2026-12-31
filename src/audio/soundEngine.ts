@@ -8,22 +8,44 @@ export class SoundEngine {
   public sfxVolume = 0.8;
 
   public unlock(): void {
-    this.ensureCtx();
+    try {
+      this.ensureCtx();
+    } catch {
+      // Ignore restricted/unsupported WebAudio environments
+    }
   }
 
   private ensureCtx(): AudioContext | null {
-    if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
+    try {
+      if (!this.ctx) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+        }
       }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      if (this.ctx && this.ctx.state === 'closed') {
+        return null;
+      }
+      return this.ctx;
+    } catch {
+      return null;
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+  }
+
+  private safePlay(fn: (ctx: AudioContext) => void): void {
+    if (!this.sfxEnabled) return;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    try {
+      fn(ctx);
+    } catch {
+      // Never allow audio failures to interrupt gameplay or move animations
     }
-    return this.ctx;
   }
 
   public setSfxVolume(sfxVol: number): void {
@@ -31,173 +53,164 @@ export class SoundEngine {
   }
 
   public playUiClick(): void {
-    if (!this.sfxEnabled) return;
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(660, now);
-    osc.frequency.exponentialRampToValueAtTime(880, now + 0.04);
-    g.gain.setValueAtTime(0.09 * this.sfxVolume, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
-    osc.connect(g).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.06);
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.04);
+      g.gain.setValueAtTime(0.09 * this.sfxVolume, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    });
   }
 
   public playCoinReward(): void {
-    if (!this.sfxEnabled) return;
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    [587.33, 880.0, 1174.66].forEach((f, idx) => {
-      const t = now + idx * 0.065;
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(f, t);
-      g.gain.setValueAtTime(0.14 * this.sfxVolume, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
-      osc.connect(g).connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.3);
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      [587.33, 880.0, 1174.66].forEach((f, idx) => {
+        const t = now + idx * 0.065;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.14 * this.sfxVolume, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.3);
+      });
     });
   }
 
   public playSelect(): void {
-    if (!this.sfxEnabled) return;
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(520, now);
-    osc.frequency.exponentialRampToValueAtTime(780, now + 0.055);
-    gain.gain.setValueAtTime(0.14 * this.sfxVolume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.09);
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(780, now + 0.055);
+      gain.gain.setValueAtTime(0.14 * this.sfxVolume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.09);
+    });
   }
 
   public playStep(isHorse = false): void {
-    if (!this.sfxEnabled) return;
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(isHorse ? 165 : 125, now);
-    osc.frequency.exponentialRampToValueAtTime(42, now + 0.09);
-    gain.gain.setValueAtTime(0.18 * this.sfxVolume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.12);
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(isHorse ? 165 : 125, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.09);
+      gain.gain.setValueAtTime(0.18 * this.sfxVolume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.12);
+    });
   }
 
   public playMeleeClash(): void {
-    if (!this.sfxEnabled) return;
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    for (const freq of [1180, 1760, 2640]) {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, now);
-      osc.frequency.exponentialRampToValueAtTime(freq * 0.92, now + 0.24);
-      g.gain.setValueAtTime(0.06 * this.sfxVolume, now);
-      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.26);
-      osc.connect(g).connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.27);
-    }
-    this.playImpactThud(0.24 * this.sfxVolume);
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      for (const freq of [1180, 1760, 2640]) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.92, now + 0.24);
+        g.gain.setValueAtTime(0.06 * this.sfxVolume, now);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.26);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.27);
+      }
+      this.playImpactThud(0.24 * this.sfxVolume);
+    });
   }
 
   public playCannonFire(): void {
-    if (!this.sfxEnabled) return;
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(140, now);
-    osc.frequency.exponentialRampToValueAtTime(32, now + 0.36);
-    g.gain.setValueAtTime(0.42 * this.sfxVolume, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
-    osc.connect(g).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.42);
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.exponentialRampToValueAtTime(32, now + 0.36);
+      g.gain.setValueAtTime(0.42 * this.sfxVolume, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.42);
 
-    this.playNoiseBurst(0.28, 950, 0.26 * this.sfxVolume);
+      this.playNoiseBurst(0.28, 950, 0.26 * this.sfxVolume);
 
-    const whistle = ctx.createOscillator();
-    const wg = ctx.createGain();
-    whistle.type = 'sine';
-    whistle.frequency.setValueAtTime(880, now + 0.05);
-    whistle.frequency.exponentialRampToValueAtTime(420, now + 0.52);
-    wg.gain.setValueAtTime(0.001, now);
-    wg.gain.linearRampToValueAtTime(0.06 * this.sfxVolume, now + 0.12);
-    wg.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
-    whistle.connect(wg).connect(ctx.destination);
-    whistle.start(now + 0.04);
-    whistle.stop(now + 0.55);
+      const whistle = ctx.createOscillator();
+      const wg = ctx.createGain();
+      whistle.type = 'sine';
+      whistle.frequency.setValueAtTime(880, now + 0.05);
+      whistle.frequency.exponentialRampToValueAtTime(420, now + 0.52);
+      wg.gain.setValueAtTime(0.001, now);
+      wg.gain.linearRampToValueAtTime(0.06 * this.sfxVolume, now + 0.12);
+      wg.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+      whistle.connect(wg).connect(ctx.destination);
+      whistle.start(now + 0.04);
+      whistle.stop(now + 0.55);
+    });
   }
 
   public playCannonExplosion(): void {
-    if (!this.sfxEnabled) return;
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
-    this.playImpactThud(0.45 * this.sfxVolume);
-    this.playNoiseBurst(0.42, 620, 0.32 * this.sfxVolume);
+    this.safePlay(() => {
+      this.playImpactThud(0.45 * this.sfxVolume);
+      this.playNoiseBurst(0.42, 620, 0.32 * this.sfxVolume);
+    });
   }
 
   public playCheckHorn(): void {
-    if (!this.sfxEnabled) return;
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    [293.66, 440.0].forEach((freq, idx) => {
-      const t = now + idx * 0.11;
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'sawtooth';
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(1250, t);
-      osc.frequency.setValueAtTime(freq, t);
-      g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.14 * this.sfxVolume, t + 0.03);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
-      osc.connect(filter).connect(g).connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.44);
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      [293.66, 440.0].forEach((freq, idx) => {
+        const t = now + idx * 0.11;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(1250, t);
+        osc.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.14 * this.sfxVolume, t + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+        osc.connect(filter).connect(g).connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.44);
+      });
     });
   }
 
   public playVictoryFanfare(): void {
-    if (!this.sfxEnabled) return;
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    [261.63, 329.63, 392.0, 523.25].forEach((freq, idx) => {
-      const t = now + idx * 0.1;
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
-      g.gain.setValueAtTime(0.15 * this.sfxVolume, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.75);
-      osc.connect(g).connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.78);
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      [261.63, 329.63, 392.0, 523.25].forEach((freq, idx) => {
+        const t = now + idx * 0.1;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.15 * this.sfxVolume, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.75);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.78);
+      });
     });
   }
 
