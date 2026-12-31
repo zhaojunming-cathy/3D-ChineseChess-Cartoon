@@ -143,17 +143,32 @@ body,
 
 .splash-brand-hero {
   position: relative;
+  isolation: isolate;
   z-index: 3;
   display: flex;
   align-items: center;
   gap: 15px;
-  padding: 10px 22px 10px 12px;
-  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
-  background: linear-gradient(180deg, rgba(58, 35, 19, 0.9) 0%, rgba(33, 19, 10, 0.95) 100%);
-  box-shadow:
-    inset 0 0 0 2px rgba(236, 191, 106, 0.72),
-    0 14px 34px rgba(6, 12, 18, 0.5);
+  padding: 12px 24px 12px 14px;
+  filter: drop-shadow(0 5px 0 #1f1107) drop-shadow(0 16px 32px rgba(6, 12, 18, 0.48));
   transition: transform 0.5s ease, opacity 0.45s ease;
+}
+
+.splash-brand-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
+  background: linear-gradient(180deg, #f2cb79 0%, #b88235 60%, #734818 100%);
+}
+
+.splash-brand-hero::after {
+  content: "";
+  position: absolute;
+  inset: 2.5px;
+  z-index: -1;
+  clip-path: polygon(13px 0, calc(100% - 13px) 0, 100% 13px, 100% calc(100% - 13px), calc(100% - 13px) 100%, 13px 100%, 0 calc(100% - 13px), 0 13px);
+  background: linear-gradient(180deg, rgba(64, 39, 21, 0.94) 0%, rgba(36, 21, 11, 0.97) 100%);
 }
 
 .loading-overlay.part-clouds .splash-brand-hero {
@@ -219,15 +234,30 @@ body,
 
 .splash-bottom-dock {
   position: relative;
+  isolation: isolate;
   z-index: 3;
   width: min(560px, 92vw);
-  padding: 15px 22px 14px;
-  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
-  background: linear-gradient(180deg, rgba(56, 34, 18, 0.93) 0%, rgba(32, 19, 10, 0.97) 100%);
-  box-shadow:
-    inset 0 0 0 2.5px rgba(226, 179, 96, 0.72),
-    0 20px 44px rgba(0, 0, 0, 0.55);
+  padding: 16px 24px 15px;
+  filter: drop-shadow(0 5px 0 #1f1107) drop-shadow(0 18px 36px rgba(0, 0, 0, 0.52));
   transition: transform 0.5s ease, opacity 0.42s ease;
+}
+
+.splash-bottom-dock::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
+  background: linear-gradient(180deg, #ecc270 0%, #a8752d 62%, #694114 100%);
+}
+
+.splash-bottom-dock::after {
+  content: "";
+  position: absolute;
+  inset: 2.5px;
+  z-index: -1;
+  clip-path: polygon(13px 0, calc(100% - 13px) 0, 100% 13px, 100% calc(100% - 13px), calc(100% - 13px) 100%, 13px 100%, 0 calc(100% - 13px), 0 13px);
+  background: linear-gradient(180deg, rgba(60, 36, 19, 0.95) 0%, rgba(34, 20, 10, 0.98) 100%);
 }
 
 .loading-overlay.part-clouds .splash-bottom-dock {
@@ -316,21 +346,55 @@ body,
 }
 
 /* ========================================================= */
-/* TRUE 3D LOW-POLY FACETED BEVELED BUTTONS, MEDALLIONS,     */
-/* INPUTS & CARVED SANDSTONE-WALNUT PLAQUES                  */
+/* TRUE UNBROKEN 8-SIDED SUNLIT SANDSTONE & CARVED OAK UI    */
+/* Uses mathematically continuous double-polygon bevels:     */
+/* outer ::before (c) + inset ::after (c - 0.414 * border)   */
+/* so all 4 diagonal chamfer corners are 100% unbroken!      */
 /* ========================================================= */
 .lp-btn {
   position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 9px 16px;
+  padding: 9px 17px;
   min-height: 42px;
-  /* Chamfered low-poly octagonal silhouette with thick 3D extruded lip via drop-shadow */
-  background: linear-gradient(180deg, #f3ddb8 0%, #d8b17a 68%, #c4975c 100%);
-  border: 2.5px solid #59351a;
-  border-radius: 10px;
+  background: transparent;
+  border: none;
+  filter: drop-shadow(0 4px 0 #59351a) drop-shadow(0 7px 12px rgba(24, 38, 48, 0.24));
+  color: var(--ink-strong);
+  font-size: 14px;
+  font-weight: 900;
+  font-family: var(--font-serif);
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: transform 0.1s ease, filter 0.14s ease;
+}
+
+.lp-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: polygon(
+    8px 0,
+    calc(100% - 8px) 0,
+    100% 8px,
+    100% calc(100% - 8px),
+    calc(100% - 8px) 100%,
+    8px 100%,
+    0 calc(100% - 8px),
+    0 8px
+  );
+  background: linear-gradient(180deg, #b0793f 0%, #784a22 60%, #573315 100%);
+}
+
+.lp-btn::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  z-index: -1;
   clip-path: polygon(
     7px 0,
     calc(100% - 7px) 0,
@@ -341,26 +405,20 @@ body,
     0 calc(100% - 7px),
     0 7px
   );
+  background: linear-gradient(180deg, #fbf0d9 0%, #ebd1a2 72%, #dbba82 100%);
   box-shadow:
-    inset 0 2px 0 rgba(255, 250, 235, 0.85),
-    inset 0 -3px 0 rgba(89, 53, 26, 0.45);
-  filter: drop-shadow(0 4px 0 #2b170a) drop-shadow(0 8px 12px rgba(0, 0, 0, 0.28));
-  color: var(--ink-strong);
-  font-size: 14px;
-  font-weight: 900;
-  font-family: var(--font-serif);
-  letter-spacing: 1px;
-  cursor: pointer;
-  transition: transform 0.1s ease, filter 0.14s ease;
+    inset 0 2px 0 rgba(255, 253, 245, 0.9),
+    inset 0 -2px 0 rgba(120, 74, 34, 0.25);
 }
 
 .lp-btn:hover {
-  filter: brightness(1.06) drop-shadow(0 4px 0 #2b170a) drop-shadow(0 10px 14px rgba(0, 0, 0, 0.32));
+  transform: translateY(-1px);
+  filter: brightness(1.04) drop-shadow(0 5px 0 #59351a) drop-shadow(0 10px 15px rgba(24, 38, 48, 0.28));
 }
 
 .lp-btn:active {
   transform: translateY(3px);
-  filter: drop-shadow(0 1px 0 #2b170a) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.25));
+  filter: drop-shadow(0 1px 0 #59351a) drop-shadow(0 3px 6px rgba(24, 38, 48, 0.2));
 }
 
 .lp-btn:disabled {
@@ -378,32 +436,52 @@ body,
 }
 
 .lp-btn.btn-crimson {
-  background: linear-gradient(180deg, #e04a36 0%, #b3291b 70%, #8f1d12 100%);
-  border-color: #f0be62;
-  color: #fff6e4;
-  text-shadow: 0 1.5px 2px rgba(45, 8, 4, 0.65);
+  color: #fff7e8;
+  text-shadow: 0 1.5px 2px rgba(64, 12, 6, 0.55);
+  filter: drop-shadow(0 4px 0 #66170e) drop-shadow(0 8px 14px rgba(28, 22, 18, 0.28));
+}
+
+.lp-btn.btn-crimson::before {
+  background: linear-gradient(180deg, #f0bf67 0%, #a83222 52%, #6e1a10 100%);
+}
+
+.lp-btn.btn-crimson::after {
+  background: linear-gradient(180deg, #de4d38 0%, #bc3120 72%, #9c2416 100%);
   box-shadow:
-    inset 0 2px 0 rgba(255, 214, 185, 0.45),
-    inset 0 -3px 0 rgba(64, 10, 5, 0.55);
-  filter: drop-shadow(0 4px 0 #470d07) drop-shadow(0 8px 14px rgba(0, 0, 0, 0.34));
+    inset 0 2px 0 rgba(255, 220, 194, 0.42),
+    inset 0 -2px 0 rgba(80, 14, 7, 0.35);
+}
+
+.lp-btn.btn-crimson:hover {
+  filter: brightness(1.05) drop-shadow(0 5px 0 #66170e) drop-shadow(0 10px 16px rgba(28, 22, 18, 0.32));
 }
 
 .lp-btn.btn-crimson:active {
-  filter: drop-shadow(0 1px 0 #470d07);
+  filter: drop-shadow(0 1px 0 #66170e);
 }
 
 .lp-btn.btn-amber {
-  background: linear-gradient(180deg, #fbd36d 0%, #d99628 70%, #b87714 100%);
-  border-color: #5e3908;
-  color: #361d04;
+  color: #3d2106;
+  filter: drop-shadow(0 4px 0 #70450b) drop-shadow(0 8px 14px rgba(28, 24, 16, 0.26));
+}
+
+.lp-btn.btn-amber::before {
+  background: linear-gradient(180deg, #ffe7a3 0%, #b5771b 58%, #73470b 100%);
+}
+
+.lp-btn.btn-amber::after {
+  background: linear-gradient(180deg, #fcd774 0%, #e4a83a 72%, #cc8c22 100%);
   box-shadow:
-    inset 0 2px 0 rgba(255, 248, 212, 0.8),
-    inset 0 -3px 0 rgba(94, 57, 8, 0.45);
-  filter: drop-shadow(0 4px 0 #452905) drop-shadow(0 8px 14px rgba(0, 0, 0, 0.3));
+    inset 0 2px 0 rgba(255, 250, 222, 0.78),
+    inset 0 -2px 0 rgba(112, 69, 11, 0.3);
+}
+
+.lp-btn.btn-amber:hover {
+  filter: brightness(1.04) drop-shadow(0 5px 0 #70450b) drop-shadow(0 10px 16px rgba(28, 24, 16, 0.3));
 }
 
 .lp-btn.btn-amber:active {
-  filter: drop-shadow(0 1px 0 #452905);
+  filter: drop-shadow(0 1px 0 #70450b);
 }
 
 .btn-mini-relic {
@@ -411,19 +489,34 @@ body,
   height: 26px;
   object-fit: contain;
   flex-shrink: 0;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+  filter: drop-shadow(0 2px 3px rgba(52, 28, 10, 0.32));
 }
 
-/* Top-Right 3D Octagonal Carved Walnut & Brass Medallion Buttons */
+/* Top-Right 3D Sunlit Sandstone & Carved Oak Octagonal Tokens */
 .lp-medallion {
-  width: 48px;
-  height: 48px;
-  padding: 4px;
+  position: relative;
+  isolation: isolate;
+  width: 56px;
+  height: 60px;
+  padding: 5px 4px 5px;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 35% 25%, #6b4323 0%, #38200f 75%, #241307 100%);
-  border: 2px solid #e0ad4e;
+  gap: 1px;
+  background: transparent;
+  border: none;
+  filter: drop-shadow(0 4px 0 #633c1c) drop-shadow(0 8px 14px rgba(18, 36, 48, 0.28));
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 0.13s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s ease;
+}
+
+.lp-medallion::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
   clip-path: polygon(
     11px 0,
     calc(100% - 11px) 0,
@@ -434,30 +527,58 @@ body,
     0 calc(100% - 11px),
     0 11px
   );
+  background: linear-gradient(180deg, #bf8649 0%, #855327 56%, #5c3616 100%);
+}
+
+.lp-medallion::after {
+  content: "";
+  position: absolute;
+  inset: 2.5px;
+  z-index: -1;
+  clip-path: polygon(
+    10px 0,
+    calc(100% - 10px) 0,
+    100% 10px,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    10px 100%,
+    0 calc(100% - 10px),
+    0 10px
+  );
+  background:
+    radial-gradient(circle at 50% 34%, rgba(255, 253, 244, 0.85) 0%, transparent 65%),
+    linear-gradient(180deg, #fbf0d9 0%, #efd8ad 70%, #e0be89 100%);
   box-shadow:
-    inset 0 2px 0 rgba(255, 231, 175, 0.45),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.55);
-  filter: drop-shadow(0 4px 0 #1c0f06) drop-shadow(0 8px 14px rgba(0, 0, 0, 0.36));
-  cursor: pointer;
-  transition: transform 0.12s ease, filter 0.15s ease;
+    inset 0 2px 0 rgba(255, 253, 245, 0.92),
+    inset 0 -2px 0 rgba(122, 74, 32, 0.22);
 }
 
 .lp-medallion:hover {
-  transform: translateY(-2px) scale(1.04);
-  filter: brightness(1.09) drop-shadow(0 5px 0 #1c0f06) drop-shadow(0 10px 16px rgba(0, 0, 0, 0.42));
+  transform: translateY(-2px);
+  filter: brightness(1.04) drop-shadow(0 6px 0 #633c1c) drop-shadow(0 12px 18px rgba(18, 36, 48, 0.32));
 }
 
 .lp-medallion:active {
-  transform: translateY(2px);
-  filter: drop-shadow(0 1px 0 #1c0f06);
+  transform: translateY(3px);
+  filter: drop-shadow(0 1px 0 #633c1c) drop-shadow(0 4px 8px rgba(18, 36, 48, 0.22));
 }
 
 .relic-ico {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   object-fit: contain;
   pointer-events: none;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+  filter: drop-shadow(0 3px 3px rgba(68, 38, 14, 0.3));
+}
+
+.medallion-lbl {
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: 0.6px;
+  color: #4d2a0f;
+  text-shadow: 0 1px 0 rgba(255, 250, 236, 0.78);
+  pointer-events: none;
 }
 
 .lp-text-input {
@@ -622,14 +743,42 @@ body,
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
 }
 
-/* Center 3D Beveled Turn Token Plaque */
+/* Center 3D Unbroken 8-Sided Carved Sunlit Turn Token Plaque */
 .lp-turn-plaque {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 5px 15px 5px 8px;
-  background: linear-gradient(180deg, #4f3019 0%, #2e1b0d 100%);
-  border: 2px solid #e0ad4e;
+  padding: 6px 16px 6px 9px;
+  background: transparent;
+  border: none;
+  filter: drop-shadow(0 4px 0 #593518) drop-shadow(0 8px 16px rgba(18, 34, 46, 0.3));
+}
+
+.lp-turn-plaque::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: polygon(
+    11px 0,
+    calc(100% - 11px) 0,
+    100% 11px,
+    100% calc(100% - 11px),
+    calc(100% - 11px) 100%,
+    11px 100%,
+    0 calc(100% - 11px),
+    0 11px
+  );
+  background: linear-gradient(180deg, #c28848 0%, #825024 58%, #593415 100%);
+}
+
+.lp-turn-plaque::after {
+  content: "";
+  position: absolute;
+  inset: 2.5px;
+  z-index: -1;
   clip-path: polygon(
     10px 0,
     calc(100% - 10px) 0,
@@ -640,7 +789,16 @@ body,
     0 calc(100% - 10px),
     0 10px
   );
-  filter: drop-shadow(0 4px 0 #1a0e05) drop-shadow(0 8px 16px rgba(0, 0, 0, 0.36));
+  background: linear-gradient(180deg, #fbf0d9 0%, #edd5a7 72%, #dfbd87 100%);
+  box-shadow: inset 0 2px 0 rgba(255, 253, 245, 0.9);
+}
+
+.lp-turn-plaque.red-turn::before {
+  background: linear-gradient(180deg, #d96448 0%, #993424 58%, #631e14 100%);
+}
+
+.lp-turn-plaque.black-turn::before {
+  background: linear-gradient(180deg, #5d7c9c 0%, #374f69 58%, #223345 100%);
 }
 
 .turn-3d-token {
@@ -648,7 +806,7 @@ body,
   height: 36px;
   object-fit: contain;
   flex-shrink: 0;
-  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
+  filter: drop-shadow(0 3px 4px rgba(48, 26, 10, 0.34));
 }
 
 .turn-info-col {
@@ -659,15 +817,16 @@ body,
 
 .turn-info-col span {
   font-family: var(--font-serif);
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 900;
-  color: #fff2d4;
+  color: #361c0a;
+  text-shadow: 0 1px 0 rgba(255, 252, 242, 0.8);
 }
 
 .turn-info-col small {
   font-size: 10.5px;
-  font-weight: 700;
-  color: #d4b487;
+  font-weight: 800;
+  color: #704926;
   max-width: 175px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -695,7 +854,7 @@ body,
 }
 
 /* ========================================================= */
-/* 1. PURE 3D DIORAMA MAIN HUB (4 SCULPTED 3D PLAQUES)       */
+/* 1. PURE 3D DIORAMA MAIN HUB (SUNLIT SANDSTONE PLAQUES)    */
 /* ========================================================= */
 .hub-screen {
   position: fixed;
@@ -706,7 +865,7 @@ body,
   flex-direction: column;
   justify-content: flex-end;
   align-items: center;
-  padding: 16px 16px max(16px, env(safe-area-inset-bottom) + 6px);
+  padding: 16px 16px max(18px, env(safe-area-inset-bottom) + 8px);
 }
 
 .hub-bottom-dock {
@@ -719,30 +878,62 @@ body,
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 14px;
-  padding-top: 34px; /* Room for 3D figurines popping out above the chamfered plaques! */
+  padding-top: 38px; /* Room for unified 3D tabletop figurines perched cleanly on top */
 }
 
 .lp-hub-plaque {
+  --plaque-accent: #c9402e;
+  --plaque-rim-top: #c28848;
+  --plaque-rim-mid: #855226;
+  --plaque-rim-bot: #5c3515;
+  --plaque-slab: #5b3516;
+  --plaque-halo: rgba(255, 240, 200, 0.72);
   position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
   text-align: center;
-  padding: 46px 10px 13px;
+  padding: 48px 10px 13px;
   background: transparent;
   border: none;
-  filter: drop-shadow(0 6px 0 #1a0e05) drop-shadow(0 14px 24px rgba(0, 0, 0, 0.45));
+  filter: drop-shadow(0 5px 0 var(--plaque-slab)) drop-shadow(0 12px 20px rgba(18, 36, 48, 0.3));
   cursor: pointer;
   font-family: inherit;
   transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), filter 0.15s ease;
 }
 
+/* Outer continuous 8-sided Carved Timber / Faction Rim (unbroken diagonal bevels!) */
 .lp-hub-plaque::before {
   content: "";
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: -2;
+  clip-path: polygon(
+    13px 0,
+    calc(100% - 13px) 0,
+    100% 13px,
+    100% calc(100% - 13px),
+    calc(100% - 13px) 100%,
+    13px 100%,
+    0 calc(100% - 13px),
+    0 13px
+  );
+  background: linear-gradient(
+    180deg,
+    var(--plaque-rim-top) 0%,
+    var(--plaque-rim-mid) 56%,
+    var(--plaque-rim-bot) 100%
+  );
+}
+
+/* Inner continuous 8-sided Sunlit Sandstone Board Face + Subtle Carved Top Accent Band */
+.lp-hub-plaque::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  z-index: -1;
   clip-path: polygon(
     12px 0,
     calc(100% - 12px) 0,
@@ -753,51 +944,56 @@ body,
     0 calc(100% - 12px),
     0 12px
   );
-  background: linear-gradient(180deg, #5c381e 0%, #3b2211 65%, #29160a 100%);
+  background:
+    radial-gradient(circle at 50% 22%, var(--plaque-halo) 0%, transparent 64%),
+    linear-gradient(180deg, #fcf2dc 0%, #f1dbb0 66%, #e2c28e 100%);
   box-shadow:
-    inset 0 0 0 2.5px #dba548,
-    inset 0 3px 0 rgba(255, 232, 179, 0.45),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.45);
+    inset 0 2px 0 rgba(255, 253, 246, 0.92),
+    inset 0 -3px 0 rgba(120, 74, 34, 0.2);
 }
 
-/* Subtle faction accent glow along the top bevel of each 3D pedestal */
-.lp-hub-plaque.plaque-crimson::before {
-  background: linear-gradient(180deg, #743424 0%, #421f15 65%, #2b130b 100%);
-  box-shadow:
-    inset 0 0 0 2.5px #e8a45c,
-    inset 0 3.5px 0 rgba(255, 198, 168, 0.55),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.45);
+/* Harmonious Sunlit Tabletop Faction Tints (matched directly to our 3D island palette) */
+.lp-hub-plaque.plaque-crimson {
+  --plaque-accent: #c93f2d;
+  --plaque-rim-top: #cf6e52;
+  --plaque-rim-mid: #8c3f2a;
+  --plaque-rim-bot: #612618;
+  --plaque-slab: #5c2416;
+  --plaque-halo: rgba(255, 224, 204, 0.72);
 }
-.lp-hub-plaque.plaque-jade::before {
-  background: linear-gradient(180deg, #2d625a 0%, #1e403b 65%, #132926 100%);
-  box-shadow:
-    inset 0 0 0 2.5px #76dec6,
-    inset 0 3.5px 0 rgba(196, 255, 240, 0.45),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.45);
+.lp-hub-plaque.plaque-jade {
+  --plaque-accent: #2c8f7e;
+  --plaque-rim-top: #5ba898;
+  --plaque-rim-mid: #326e62;
+  --plaque-rim-bot: #214a42;
+  --plaque-slab: #1f453d;
+  --plaque-halo: rgba(212, 248, 238, 0.72);
 }
-.lp-hub-plaque.plaque-amber::before {
-  background: linear-gradient(180deg, #754d1e 0%, #472d11 65%, #2d1b09 100%);
-  box-shadow:
-    inset 0 0 0 2.5px #f5c969,
-    inset 0 3.5px 0 rgba(255, 240, 191, 0.55),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.45);
+.lp-hub-plaque.plaque-amber {
+  --plaque-accent: #cf8a1d;
+  --plaque-rim-top: #d9a44b;
+  --plaque-rim-mid: #966620;
+  --plaque-rim-bot: #694412;
+  --plaque-slab: #613f11;
+  --plaque-halo: rgba(255, 242, 198, 0.78);
 }
-.lp-hub-plaque.plaque-sapphire::before {
-  background: linear-gradient(180deg, #2d527d 0%, #1d3552 65%, #122236 100%);
-  box-shadow:
-    inset 0 0 0 2.5px #8bc3ff,
-    inset 0 3.5px 0 rgba(204, 232, 255, 0.48),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.45);
+.lp-hub-plaque.plaque-sapphire {
+  --plaque-accent: #336a9e;
+  --plaque-rim-top: #6594c2;
+  --plaque-rim-mid: #385c82;
+  --plaque-rim-bot: #243d59;
+  --plaque-slab: #213852;
+  --plaque-halo: rgba(214, 234, 255, 0.74);
 }
 
 .lp-hub-plaque:hover {
   transform: translateY(-4px);
-  filter: brightness(1.08) drop-shadow(0 8px 0 #1a0e05) drop-shadow(0 16px 28px rgba(0, 0, 0, 0.48));
+  filter: brightness(1.03) drop-shadow(0 8px 0 var(--plaque-slab)) drop-shadow(0 16px 26px rgba(18, 36, 48, 0.34));
 }
 
 .lp-hub-plaque:active {
   transform: translateY(3px);
-  filter: drop-shadow(0 2px 0 #1a0e05) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.38));
+  filter: drop-shadow(0 2px 0 var(--plaque-slab)) drop-shadow(0 6px 12px rgba(18, 36, 48, 0.24));
 }
 
 .hub-3d-figurine {
@@ -810,12 +1006,12 @@ body,
   height: 88px;
   object-fit: contain;
   pointer-events: none;
-  filter: drop-shadow(0 8px 9px rgba(0, 0, 0, 0.55));
+  filter: drop-shadow(0 7px 6px rgba(56, 32, 12, 0.36));
   transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .lp-hub-plaque:hover .hub-3d-figurine {
-  transform: translateX(-50%) translateY(-4px) scale(1.07);
+  transform: translateX(-50%) translateY(-4px) scale(1.06);
 }
 
 .hub-plaque-copy {
@@ -824,27 +1020,39 @@ body,
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 
 .hub-plaque-copy strong {
   font-family: var(--font-serif);
-  font-size: 17px;
+  font-size: 17.5px;
   font-weight: 900;
   letter-spacing: 1.5px;
-  color: #fff3d6;
-  text-shadow: 0 2px 3px rgba(0, 0, 0, 0.65);
+  color: #331907;
+  text-shadow: 0 1px 0 rgba(255, 252, 240, 0.85);
 }
 
 .hub-plaque-copy span {
-  font-size: 10.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
   font-weight: 800;
-  color: #e6c896;
-  background: rgba(0, 0, 0, 0.32);
-  border: 1px solid rgba(255, 221, 155, 0.24);
-  padding: 1.5px 8px;
-  border-radius: 999px;
+  color: #633c1b;
+  background: rgba(110, 68, 30, 0.11);
+  border: 1px solid rgba(110, 68, 30, 0.2);
+  padding: 2px 9px;
+  border-radius: 6px;
   white-space: nowrap;
+}
+
+.hub-plaque-copy span::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  background: var(--plaque-accent);
+  transform: rotate(45deg);
+  flex-shrink: 0;
 }
 
 /* ========================================================= */
@@ -861,16 +1069,33 @@ body,
 }
 
 .lp-corner-orb {
+  position: relative;
+  isolation: isolate;
   width: 56px;
-  height: 58px;
-  padding: 4px 2px 5px;
+  height: 60px;
+  padding: 5px 4px 5px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 1px;
-  background: radial-gradient(circle at 35% 22%, #694122 0%, #361f0e 74%, #241307 100%);
-  border: 2px solid #e0ad4e;
+  background: transparent;
+  border: none;
+  filter: drop-shadow(0 4px 0 #633c1c) drop-shadow(0 8px 14px rgba(18, 36, 48, 0.28));
+  color: #4d2a0f;
+  font-size: 10.5px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 rgba(255, 250, 236, 0.78);
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.13s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s ease;
+}
+
+.lp-corner-orb::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
   clip-path: polygon(
     11px 0,
     calc(100% - 11px) 0,
@@ -881,31 +1106,48 @@ body,
     0 calc(100% - 11px),
     0 11px
   );
-  filter: drop-shadow(0 4px 0 #1a0e05) drop-shadow(0 8px 14px rgba(0, 0, 0, 0.4));
-  color: #ffecc4;
-  font-size: 10.5px;
-  font-weight: 900;
-  font-family: inherit;
-  cursor: pointer;
-  transition: transform 0.12s ease, filter 0.14s ease;
+  background: linear-gradient(180deg, #bf8649 0%, #855327 56%, #5c3616 100%);
+}
+
+.lp-corner-orb::after {
+  content: "";
+  position: absolute;
+  inset: 2.5px;
+  z-index: -1;
+  clip-path: polygon(
+    10px 0,
+    calc(100% - 10px) 0,
+    100% 10px,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    10px 100%,
+    0 calc(100% - 10px),
+    0 10px
+  );
+  background:
+    radial-gradient(circle at 50% 34%, rgba(255, 253, 244, 0.85) 0%, transparent 65%),
+    linear-gradient(180deg, #fbf0d9 0%, #efd8ad 70%, #e0be89 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 253, 245, 0.92),
+    inset 0 -2px 0 rgba(122, 74, 32, 0.22);
 }
 
 .lp-corner-orb:hover {
   transform: translateY(-2px);
-  filter: brightness(1.09) drop-shadow(0 5px 0 #1a0e05);
+  filter: brightness(1.04) drop-shadow(0 6px 0 #633c1c) drop-shadow(0 12px 18px rgba(18, 36, 48, 0.32));
 }
 
 .lp-corner-orb:active {
-  transform: translateY(2px);
-  filter: drop-shadow(0 1px 0 #1a0e05);
+  transform: translateY(3px);
+  filter: drop-shadow(0 1px 0 #633c1c);
 }
 
 .orb-3d-ico {
-  width: 30px;
-  height: 30px;
+  width: 31px;
+  height: 31px;
   object-fit: contain;
   pointer-events: none;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+  filter: drop-shadow(0 3px 3px rgba(68, 38, 14, 0.3));
 }
 
 .pause-command-grid {
@@ -2172,13 +2414,17 @@ body,
   }
 
   .lp-medallion {
-    width: 44px;
-    height: 44px;
+    width: 48px;
+    height: 52px;
   }
 
   .relic-ico {
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
+  }
+
+  .medallion-lbl {
+    font-size: 9.5px;
   }
 
   .hub-mode-dock-grid {
@@ -2191,17 +2437,17 @@ body,
     flex-direction: row;
     justify-content: flex-start;
     text-align: left;
-    padding: 9px 11px 9px 8px;
+    padding: 10px 10px 10px 9px;
     gap: 8px;
   }
 
   .hub-3d-figurine {
     position: static;
     transform: none;
-    width: 52px;
-    height: 52px;
+    width: 54px;
+    height: 54px;
     flex-shrink: 0;
-    margin-top: -6px;
+    margin-top: -4px;
   }
 
   .lp-hub-plaque:hover .hub-3d-figurine {
@@ -2210,10 +2456,16 @@ body,
 
   .hub-plaque-copy {
     align-items: flex-start;
+    gap: 3px;
   }
 
   .hub-plaque-copy strong {
-    font-size: 15px;
+    font-size: 15.5px;
+  }
+
+  .hub-plaque-copy span {
+    font-size: 10px;
+    padding: 1.5px 7px;
   }
 
   .battle-corner-dock {
@@ -2224,13 +2476,13 @@ body,
 
   .lp-corner-orb {
     width: 50px;
-    height: 52px;
+    height: 54px;
     font-size: 10px;
   }
 
   .orb-3d-ico {
-    width: 27px;
-    height: 27px;
+    width: 28px;
+    height: 28px;
   }
 
   .cmd-statue-stage {

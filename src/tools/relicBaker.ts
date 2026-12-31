@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 import { DioramaScene } from '../scene/dioramaScene';
 import { MAP_ORDER, MapId } from '../scene/mapThemes';
@@ -70,25 +71,33 @@ function makeCharSealTexture(char: string, bgHex: string, fgHex: string, rimHex:
   return tex;
 }
 
-function makePlinth(topHex: string, rimHex: string, goldHex = '#e6b34c', radius = 0.85): THREE.Group {
+function makePlinth(
+  topHex: string,
+  rimHex: string,
+  goldHex = '#f2c55e',
+  radius = 0.68,
+  slim = false
+): THREE.Group {
   const g = new THREE.Group();
+  const baseH = slim ? 0.13 : 0.2;
+  const topH = slim ? 0.06 : 0.08;
   const base = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 0.94, radius * 1.06, 0.22, 8),
-    lowPolyMat(rimHex, 0.72, 0.12)
+    new THREE.CylinderGeometry(radius * 0.94, radius * 1.04, baseH, 8),
+    lowPolyMat(rimHex, 0.65, 0.12)
   );
-  base.position.y = -0.11;
+  base.position.y = -baseH * 0.5;
   const top = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 0.84, radius * 0.94, 0.09, 8),
-    lowPolyMat(topHex, 0.62, 0.15)
+    new THREE.CylinderGeometry(radius * 0.86, radius * 0.94, topH, 8),
+    lowPolyMat(topHex, 0.58, 0.12)
   );
-  top.position.y = 0.03;
+  top.position.y = topH * 0.45;
   const trim = new THREE.Mesh(
-    new THREE.TorusGeometry(radius * 0.89, 0.042, 4, 8),
-    lowPolyMat(goldHex, 0.34, 0.76)
+    new THREE.TorusGeometry(radius * 0.9, slim ? 0.032 : 0.04, 4, 8),
+    lowPolyMat(goldHex, 0.36, 0.55)
   );
   trim.rotation.x = -Math.PI / 2;
   trim.rotation.z = Math.PI / 8;
-  trim.position.y = 0.045;
+  trim.position.y = topH * 0.55;
   base.rotation.y = Math.PI / 8;
   top.rotation.y = Math.PI / 8;
   g.add(base, top, trim);
@@ -161,16 +170,21 @@ export async function bakeAllRelicsAndWorlds(
   renderer.setPixelRatio(1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.16;
+  renderer.toneMappingExposure = 0.98;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
+  // Balanced warm studio IBL: keeps metallic reflections rich while preserving saturated stylized tabletop hues
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = envTex;
+  scene.environmentIntensity = 0.42;
+  const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 50);
 
-  const keyLight = new THREE.DirectionalLight(0xfff1d6, 3.45);
-  keyLight.position.set(-3.5, 5.4, 4.5);
-  const fillLight = new THREE.HemisphereLight(0xaad6f5, 0x5c3d24, 1.55);
-  const rimLight = new THREE.DirectionalLight(0xffc966, 1.85);
-  rimLight.position.set(4.0, 3.2, -3.8);
+  const keyLight = new THREE.DirectionalLight(0xfff1d6, 2.55);
+  keyLight.position.set(-3.4, 5.2, 4.8);
+  const fillLight = new THREE.HemisphereLight(0xc2e2ff, 0x6b4528, 0.98);
+  const rimLight = new THREE.DirectionalLight(0xffcb66, 1.25);
+  rimLight.position.set(4.0, 3.0, -3.5);
   scene.add(keyLight, fillLight, rimLight);
 
   const stage = new THREE.Group();
@@ -198,116 +212,125 @@ export async function bakeAllRelicsAndWorlds(
 
   const relics: Record<string, string> = {};
 
-  // 1. mode_campaign: Red General + Siege Cannon on Crimson-Gold Plinth (tight silhouette!)
+  // 1. mode_campaign: Heroic Red General + Siege Cannon on Slim Sunlit Sandstone-Crimson Base
   {
     clearStage();
     const g = new THREE.Group();
-    g.add(makePlinth('#d9a46c', '#6e3d21', '#f0bd52', 0.84));
+    g.add(makePlinth('#f0d8a8', '#9c3224', '#f2c257', 0.68, true));
     const gen = diorama.createShowcaseUnit('red', 'general', 'classic_crimson');
     const b1 = gen.getObjectByName('Unit_general_BannerPivot');
     if (b1) b1.visible = false;
-    gen.position.set(-0.24, 0.07, 0.1);
-    gen.rotation.y = 0.25;
+    gen.scale.setScalar(1.16);
+    gen.position.set(-0.2, 0.05, 0.08);
+    gen.rotation.y = 0.24;
     const can = diorama.createShowcaseUnit('red', 'cannon', 'classic_crimson');
     const b2 = can.getObjectByName('Unit_cannon_BannerPivot');
     if (b2) b2.visible = false;
-    can.scale.setScalar(0.86);
-    can.position.set(0.28, 0.07, -0.04);
-    can.rotation.y = -0.35;
+    can.scale.setScalar(0.95);
+    can.position.set(0.24, 0.05, -0.05);
+    can.rotation.y = -0.32;
     g.add(gen, can);
     stage.add(g);
-    autoFitCamera(g, camera, new THREE.Vector3(0.24, 0.38, 1.0), 0.9);
+    autoFitCamera(g, camera, new THREE.Vector3(0.2, 0.24, 1.0), 0.92);
     relics['mode_campaign'] = snap(256);
   }
 
-  // 2. mode_puzzles: 3D Low-Poly Unrolled Bamboo Scroll + Glowing Jade Seal + Chess Token
+  // 2. mode_puzzles: Standing Tactics Scroll + Jade Seal + 帥 Token on Matching Slim Jade-Sandstone Base
   {
     clearStage();
     const g = new THREE.Group();
-    const bambooMat = lowPolyMat('#d6aa63', 0.58, 0.08);
-    const paperMat = lowPolyMat('#faeccf', 0.72, 0.04);
-    const silkMat = lowPolyMat('#c93223', 0.52, 0.1);
-    const jadeMat = lowPolyMat('#2fc4a8', 0.28, 0.18, '#1fa68c', 0.45);
-    const goldMat = lowPolyMat('#f2be52', 0.32, 0.78);
+    g.add(makePlinth('#f0d8a8', '#257063', '#7ce0c8', 0.68, true));
 
-    const rollL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.25, 8), bambooMat);
+    const prop = new THREE.Group();
+    const bambooMat = lowPolyMat('#d8ad62', 0.55, 0.08);
+    const paperMat = lowPolyMat('#fff3d9', 0.72, 0.03);
+    const silkMat = lowPolyMat('#cf3928', 0.52, 0.08);
+    const jadeMat = lowPolyMat('#36d1b2', 0.28, 0.16, '#1fa68c', 0.35);
+    const goldMat = lowPolyMat('#f5c656', 0.34, 0.55);
+
+    const rollL = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.98, 8), bambooMat);
     rollL.rotation.x = Math.PI / 2;
-    rollL.position.set(-0.48, 0.02, 0);
-    const rollR = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.25, 8), bambooMat);
+    rollL.position.set(-0.38, 0.02, 0);
+    const rollR = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.98, 8), bambooMat);
     rollR.rotation.x = Math.PI / 2;
-    rollR.position.set(0.48, 0.02, 0);
+    rollR.position.set(0.38, 0.02, 0);
 
-    for (const x of [-0.48, 0.48]) {
-      for (const z of [-0.65, 0.65]) {
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 8), goldMat);
+    for (const x of [-0.38, 0.38]) {
+      for (const z of [-0.51, 0.51]) {
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.07, 8), goldMat);
         cap.rotation.x = Math.PI / 2;
         cap.position.set(x, 0.02, z);
-        g.add(cap);
+        prop.add(cap);
       }
     }
-    const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.07, 1.12), paperMat);
-    sheet.position.set(0, -0.02, 0);
-    const cord = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.09, 0.12), silkMat);
-    cord.position.set(0, -0.01, 0.18);
+    const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.06, 0.88), paperMat);
+    sheet.position.set(0, -0.01, 0);
+    const cord = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.08, 0.1), silkMat);
+    cord.position.set(0, 0, 0.14);
 
-    // Sculpted Jade Seal on top of scroll
-    const jadeBlock = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.42), jadeMat);
-    jadeBlock.position.set(-0.14, 0.17, -0.1);
-    jadeBlock.rotation.y = 0.32;
-    const jadeKnob = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), goldMat);
-    jadeKnob.position.set(-0.14, 0.38, -0.1);
+    const jadeBlock = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.24, 0.34), jadeMat);
+    jadeBlock.position.set(-0.12, 0.15, -0.08);
+    jadeBlock.rotation.y = 0.28;
+    const jadeKnob = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), goldMat);
+    jadeKnob.position.set(-0.12, 0.32, -0.08);
 
     const miniToken = buildXiangqiToken3D(true);
-    miniToken.scale.setScalar(0.32);
-    miniToken.rotation.set(0.15, -0.3, 0.1);
-    miniToken.position.set(0.24, 0.12, 0.18);
+    miniToken.scale.setScalar(0.28);
+    miniToken.rotation.set(0.16, -0.25, 0.08);
+    miniToken.position.set(0.2, 0.11, 0.14);
 
-    g.add(rollL, rollR, sheet, cord, jadeBlock, jadeKnob, miniToken);
-    g.rotation.set(0.48, -0.36, 0.12);
+    prop.add(rollL, rollR, sheet, cord, jadeBlock, jadeKnob, miniToken);
+    prop.rotation.set(0.54, -0.28, 0.08);
+    prop.position.set(0, 0.44, 0.04);
+    g.add(prop);
+
     stage.add(g);
-    autoFitCamera(g, camera, new THREE.Vector3(0, 0.35, 1.0), 0.85);
+    autoFitCamera(g, camera, new THREE.Vector3(0.14, 0.24, 1.0), 0.92);
     relics['mode_puzzles'] = snap(256);
   }
 
-  // 3. mode_skirmish: Heroic 3D Cavalry Knight on Gilded Plinth
+  // 3. mode_skirmish: Heroic 3D Armored Warhorse Knight on Matching Slim Gold-Sandstone Base
   {
     clearStage();
     const g = new THREE.Group();
-    g.add(makePlinth('#e8c174', '#6b4018', '#ffd269', 0.78));
+    g.add(makePlinth('#f0d8a8', '#9c6618', '#ffd870', 0.68, true));
     const cav = diorama.createShowcaseUnit('red', 'horse', 'imperial_gold');
     const b = cav.getObjectByName('Unit_horse_BannerPivot');
     if (b) b.visible = false;
-    cav.position.set(0, 0.07, 0);
-    cav.rotation.y = 0.55;
+    cav.scale.setScalar(1.2);
+    cav.position.set(0, 0.05, 0);
+    cav.rotation.y = 0.56;
     g.add(cav);
     stage.add(g);
-    autoFitCamera(g, camera, new THREE.Vector3(0.24, 0.36, 1.0), 0.9);
+    autoFitCamera(g, camera, new THREE.Vector3(0.22, 0.24, 1.0), 0.92);
     relics['mode_skirmish'] = snap(256);
   }
 
-  // 4. mode_online: Red General & Black General Clashing on Dual Plinth
+  // 4. mode_online: Red General & Black General Confronting on Matching Slim Azure-Sandstone Base
   {
     clearStage();
     const g = new THREE.Group();
-    g.add(makePlinth('#cfa576', '#334559', '#f5c762', 0.84));
+    g.add(makePlinth('#f0d8a8', '#2a5582', '#8cc7ff', 0.68, true));
     const redG = diorama.createShowcaseUnit('red', 'general', 'classic_crimson');
     const rb = redG.getObjectByName('Unit_general_BannerPivot');
     if (rb) rb.visible = false;
-    redG.position.set(-0.27, 0.07, 0.06);
+    redG.scale.setScalar(1.14);
+    redG.position.set(-0.23, 0.05, 0.05);
     redG.rotation.y = 0.42;
     const blkG = diorama.createShowcaseUnit('black', 'general', 'classic_crimson');
     const bb = blkG.getObjectByName('Unit_general_BannerPivot');
     if (bb) bb.visible = false;
-    blkG.position.set(0.27, 0.07, 0.06);
+    blkG.scale.setScalar(1.14);
+    blkG.position.set(0.23, 0.05, 0.05);
     blkG.rotation.y = -0.42;
     const spark = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.16, 0),
-      lowPolyMat('#ffe17d', 0.25, 0.5, '#ffaa22', 1.1)
+      lowPolyMat('#ffe894', 0.24, 0.42, '#ffae2b', 0.9)
     );
-    spark.position.set(0, 0.68, 0.24);
+    spark.position.set(0, 0.72, 0.22);
     g.add(redG, blkG, spark);
     stage.add(g);
-    autoFitCamera(g, camera, new THREE.Vector3(0, 0.34, 1.0), 0.9);
+    autoFitCamera(g, camera, new THREE.Vector3(0, 0.24, 1.0), 0.92);
     relics['mode_online'] = snap(256);
   }
 
@@ -353,14 +376,14 @@ export async function bakeAllRelicsAndWorlds(
     relics['token_black'] = snap(192);
   }
 
-  // 10. relic_armory: 3D Iron-Bound Open Treasure Chest with Gold & Jade
+  // 10. relic_armory: 3D Sunlit Oak & Iron Treasure Chest with Gold & Jade
   {
     clearStage();
     const g = new THREE.Group();
-    const wood = lowPolyMat('#8c532b', 0.68, 0.1);
-    const iron = lowPolyMat('#3b434f', 0.45, 0.68);
-    const gold = lowPolyMat('#f6c655', 0.28, 0.82, '#d98e16', 0.35);
-    const jade = lowPolyMat('#34cfa8', 0.25, 0.2, '#1cb892', 0.55);
+    const wood = lowPolyMat('#a66335', 0.62, 0.08);
+    const iron = lowPolyMat('#434f5e', 0.42, 0.48);
+    const gold = lowPolyMat('#ffd15c', 0.3, 0.52, '#d98e16', 0.25);
+    const jade = lowPolyMat('#3ce0ba', 0.24, 0.16, '#1cb892', 0.42);
 
     const box = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.64, 0.82), wood);
     box.position.y = -0.15;
@@ -394,13 +417,13 @@ export async function bakeAllRelicsAndWorlds(
     relics['relic_armory'] = snap(192);
   }
 
-  // 11. relic_trophy: 3D Faceted Golden Merit Trophy Cup
+  // 11. relic_trophy: 3D Sunlit Faceted Golden Merit Trophy Cup
   {
     clearStage();
     const g = new THREE.Group();
-    const gold = lowPolyMat('#f5c24e', 0.28, 0.84, '#c77e12', 0.25);
-    const crimson = lowPolyMat('#cf3525', 0.45, 0.2);
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 0.24, 8), lowPolyMat('#5e371b', 0.7, 0.1));
+    const gold = lowPolyMat('#ffd059', 0.3, 0.54, '#c77e12', 0.2);
+    const crimson = lowPolyMat('#e03b2a', 0.42, 0.15);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 0.24, 8), lowPolyMat('#7d4923', 0.64, 0.08));
     base.position.y = -0.56;
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 0.42, 6), gold);
     stem.position.y = -0.26;
@@ -421,13 +444,13 @@ export async function bakeAllRelicsAndWorlds(
     relics['relic_trophy'] = snap(192);
   }
 
-  // 12. relic_settings: 3D Chunky Antique Bronze & Jade Mechanical Cogwheel
+  // 12. relic_settings: 3D Sunlit Brass & Jade Mechanical Cogwheel
   {
     clearStage();
     const g = new THREE.Group();
-    const bronze = lowPolyMat('#d69f47', 0.36, 0.76);
-    const darkBronze = lowPolyMat('#785020', 0.52, 0.62);
-    const jade = lowPolyMat('#36c9a9', 0.28, 0.2, '#1a9e82', 0.35);
+    const bronze = lowPolyMat('#e8b24c', 0.34, 0.5);
+    const darkBronze = lowPolyMat('#8f5e24', 0.48, 0.38);
+    const jade = lowPolyMat('#3ce0bd', 0.26, 0.16, '#1a9e82', 0.35);
 
     const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.26, 8), bronze);
     wheel.rotation.x = Math.PI / 2;
@@ -715,6 +738,8 @@ export async function bakeAllRelicsAndWorlds(
     relics['seal_defeat'] = snap(256);
   }
 
+  envTex.dispose();
+  pmrem.dispose();
   renderer.dispose();
 
   // Also shoot 5 Close-Up Bright Macro 3D World Thumbnails directly from the live DioramaScene!
