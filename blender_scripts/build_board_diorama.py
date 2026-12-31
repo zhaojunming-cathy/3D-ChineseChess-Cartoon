@@ -481,16 +481,65 @@ def build_mesa_and_cliff(mats: dict) -> list[bpy.types.Object]:
             else:
                 bm_foam.faces.new((fv1, fv0, fv3, fv2))
 
-    # Iconic Diorama Vertical Crystal Water Cross-Section Blocks at West & East Cliff Outlets!
-    for end_idx, flip in ((0, True), (-1, False)):
+    # Iconic Diorama Cascading Faceted Waterfalls & Mist Plumes at West & East Cliff Outlets!
+    for end_idx, dir_x in ((0, -1.0), (-1, +1.0)):
         tvs = w_rows[end_idx]
-        rc_end = river_center_y(tvs[0].co.x)
-        bvs = [bm_water.verts.new((v.co.x, rc_end + (v.co.y - rc_end) * 0.72, DEEP_Z)) for v in tvs]
-        for j in range(3):
-            if flip:
-                bm_water.faces.new((tvs[j + 1], tvs[j], bvs[j], bvs[j + 1]))
-            else:
-                bm_water.faces.new((tvs[j], tvs[j + 1], bvs[j + 1], bvs[j]))
+        x_brink = tvs[0].co.x
+        rc_end = river_center_y(x_brink)
+        hw_end = abs(tvs[-1].co.y - tvs[0].co.y) * 0.5
+
+        # Build a 6-step curved faceted waterfall ribbon arcing gracefully off the cliff (Z: -0.22 -> -3.05)
+        fall_steps = [
+            (0.00, 0.00, 1.00, 0.00),
+            (0.14, -0.22, 0.96, 0.02),
+            (0.28, -0.68, 0.90, -0.02),
+            (0.38, -1.32, 0.82, 0.03),
+            (0.45, -2.10, 0.72, -0.02),
+            (0.50, -2.95, 0.58, 0.00),
+        ]
+        wf_rings = []
+        for s_i, (dx_out, dz_drop, w_scale, z_rip) in enumerate(fall_steps):
+            px = x_brink + dir_x * dx_out
+            pz = WATER_Z + dz_drop
+            cur_hw = hw_end * w_scale
+            row = [
+                bm_water.verts.new((px, rc_end - cur_hw, pz)),
+                bm_water.verts.new((px + dir_x * 0.04, rc_end - cur_hw * 0.35, pz + z_rip)),
+                bm_water.verts.new((px + dir_x * 0.04, rc_end + cur_hw * 0.35, pz - z_rip)),
+                bm_water.verts.new((px, rc_end + cur_hw, pz)),
+            ]
+            wf_rings.append(row)
+
+            # White foam crest at brink & breaking foam streaks halfway down
+            if s_i in (0, 2, 4):
+                add_box_to_bm(
+                    bm_foam,
+                    Vector((px + dir_x * 0.03, rc_end, pz + 0.02)),
+                    Vector((0.11, cur_hw * 1.65, 0.07)),
+                    Euler((0.0, dir_x * 0.35, 0.0)),
+                )
+
+        for s_i in range(len(wf_rings) - 1):
+            r0, r1 = wf_rings[s_i], wf_rings[s_i + 1]
+            for j in range(3):
+                if dir_x < 0:
+                    bm_water.faces.new((r0[j + 1], r0[j], r1[j], r1[j + 1]))
+                else:
+                    bm_water.faces.new((r0[j], r0[j + 1], r1[j + 1], r1[j]))
+
+        # Billowing faceted low-poly mist cloud puffs cushioning the base of each waterfall!
+        mist_offsets = [
+            (0.54, 0.0, -2.92, 0.42),
+            (0.46, -0.34, -2.78, 0.31),
+            (0.48, +0.34, -2.82, 0.32),
+            (0.62, 0.05, -3.18, 0.28),
+        ]
+        for mx_off, my_off, mz_pos, m_rad in mist_offsets:
+            res = bmesh.ops.create_icosphere(bm_foam, subdivisions=1, radius=m_rad)
+            for v in res["verts"]:
+                v.co.x = v.co.x * 0.92 + x_brink + dir_x * mx_off
+                v.co.y = v.co.y * 1.15 + rc_end + my_off
+                v.co.z = v.co.z * 0.78 + mz_pos
 
     for bm in (bm_canyon, bm_deep, bm_water, bm_foam):
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)

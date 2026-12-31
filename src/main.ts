@@ -20,7 +20,6 @@ import {
   CameraPreset,
   Coord,
   Faction,
-  Piece,
   PieceType,
   XiangqiMove,
 } from './game/types';
@@ -29,13 +28,28 @@ import {
   findGeneral,
   XiangqiGame,
 } from './game/xiangqiEngine';
+import { OnlineMatchManager } from './online/onlineMatchManager';
+import {
+  otherSide,
+  resolveEncodedMoveOnGame,
+  TACTICAL_EMOTES,
+  XiangqiOnlineRound,
+} from './online/xiangqiRound';
+import { PwaManager } from './pwa/pwaManager';
 import { DioramaScene } from './scene/dioramaScene';
 import { MAP_ORDER, MAP_THEMES, MapId } from './scene/mapThemes';
 
-type SessionKind = 'hub' | 'campaign' | 'puzzle' | 'ranked' | 'pve' | 'pvp' | 'ava';
+type SessionKind =
+  | 'hub'
+  | 'campaign'
+  | 'puzzle'
+  | 'ranked'
+  | 'pvp'
+  | 'online';
+type BattleViewMode = 'front' | 'diorama' | 'free';
 
-const svgIco = (name: string, extraClass = ''): string =>
-  `<svg class="ui-ico ${extraClass}"><use href="#ico-${name}" /></svg>`;
+const relicImg = (name: string, cls = 'inline-3d-ico'): string =>
+  `<img src="./art/relics/${name}.webp" alt="" class="${cls}" />`;
 
 const MAP_SHORT_NAMES: Record<MapId, string> = {
   autumn_frontier: '秋塞',
@@ -45,10 +59,24 @@ const MAP_SHORT_NAMES: Record<MapId, string> = {
   imperial_altar: '皇坛',
 };
 
-const LOADING_PROVERBS = [
-  '兵法云：「夫未战而庙算胜者，得算多也；以正合，以奇胜。」',
-  '兵法云：「其疾如风，其徐如林，侵掠如火，不动如山。」',
-  '兵法云：「善出奇者，无穷如天地，不竭如江河。」',
+const MAP_THUMB_URLS: Record<MapId, string> = {
+  autumn_frontier: './art/world_autumn.webp',
+  spring_valley: './art/world_spring.webp',
+  winter_fortress: './art/world_winter.webp',
+  volcanic_citadel: './art/world_volcanic.webp',
+  imperial_altar: './art/world_imperial.webp',
+};
+
+const COMMANDER_NAMES: Record<1 | 2 | 3, string> = {
+  1: '新兵巡尉',
+  2: '百战校尉',
+  3: '兵仙大帅',
+};
+
+const SPLASH_TIPS = [
+  '兵法锦囊：隔子架炮可发高抛火弹轰击敌阵，双指捏合旋转可自由俯仰沙盘。',
+  '云海联机：创建 8 位房间码即自动随机抽取五境悬岛与天气，与远方好友实时对弈。',
+  '离线畅玩：支持安装为桌面或手机主屏独立应用，无网环境亦可畅玩全部单机模式。',
 ];
 
 class CommercialXiangqiProduct {
@@ -56,6 +84,8 @@ class CommercialXiangqiProduct {
   public readonly progression = new ProgressionManager();
   public readonly sound = new SoundEngine();
   public readonly diorama: DioramaScene;
+  public readonly online: OnlineMatchManager;
+  public readonly pwa: PwaManager;
   private readonly aiWorker: Worker;
 
   public sessionKind: SessionKind = 'hub';
@@ -64,11 +94,10 @@ class CommercialXiangqiProduct {
 
   private playerSide: Faction = 'red';
   private difficulty: 1 | 2 | 3 = 2;
+  private battleViewMode: BattleViewMode = 'front';
 
-  private skirmishType: 'ranked' | 'pve' | 'pvp' | 'ava' = 'ranked';
   private skirmishSide: Faction = 'red';
   private skirmishDiff: 1 | 2 | 3 = 2;
-  private skirmishSelectedMap: MapId = 'autumn_frontier';
   private armoryActiveTab: 'skins' | 'vfx' | 'maps' = 'skins';
 
   private selectedCoord: Coord | null = null;
@@ -77,7 +106,7 @@ class CommercialXiangqiProduct {
   private aiReqCounter = 0;
   private pendingHintReqId = -1;
   private activeAiTurnReqId = -1;
-  private avaTimer: number | null = null;
+  private aiTimer: number | null = null;
   private introToastTimer: number | null = null;
   private perfTimer: number | null = null;
 
@@ -91,10 +120,47 @@ class CommercialXiangqiProduct {
       type: 'module',
     });
 
+    this.pwa = new PwaManager(() => {
+      this.refreshHubCards();
+      this.refreshPwaSettingsUi();
+    });
+    this.pwa.registerServiceWorker();
+
+    this.online = new OnlineMatchManager({
+      onPlayUiClick: () => this.sound.playUiClick(),
+      onPreviewMap: (mapId) => this.diorama.applyMap(mapId),
+      onMatchConnected: (round, isResume) => this.startOnlineMatch(round, isResume),
+      onSyncBoard: () => {
+        void this.drainOnlineMoves();
+      },
+      onRoundResetOrUndo: (kind) => this.syncOnlineResetOrUndo(kind),
+      onRoundSettled: (winner, reason) => {
+        if (!this.isBusyAnimating) {
+          this.settleFinishedMatch(winner, reason);
+        }
+      },
+      onStatusChanged: () => {
+        if (this.sessionKind === 'online') {
+          this.refreshBattleHud();
+        }
+      },
+      onToast: (title, subtitle) => {
+        this.showBossIntroToast('云海联机', title, subtitle || '');
+      },
+      onEmoteReceived: (sender, text) => {
+        this.sound.playSelect();
+        this.spawnFloatingCallout(
+          new THREE.Vector3(0, 1.85, 0),
+          `${sender}：「${text}」`
+        );
+      },
+    });
+
     this.sound.bgmEnabled = this.progression.data.bgmEnabled;
     this.sound.sfxEnabled = this.progression.data.sfxEnabled;
 
     this.bindWorker();
+    this.online.initBindings();
     this.bindUI();
     this.diorama.onCellClicked = (coord) => this.handleBoardClick(coord);
   }
@@ -102,39 +168,46 @@ class CommercialXiangqiProduct {
   public async boot(): Promise<void> {
     const statusEl = document.getElementById('loading-status')!;
     const pctEl = document.getElementById('loading-pct')!;
-    const proverbEl = document.getElementById('loading-proverb')!;
     const barFill = document.getElementById('loading-bar-fill')!;
+    const tipEl = document.getElementById('loading-tip')!;
     const overlay = document.getElementById('loading-overlay')!;
+
+    tipEl.textContent = SPLASH_TIPS[Math.floor(Math.random() * SPLASH_TIPS.length)];
 
     await this.diorama.loadAssets((msg, pct) => {
       statusEl.textContent = msg;
       pctEl.textContent = `${pct}%`;
       barFill.style.width = `${pct}%`;
-      const pIdx = pct < 40 ? 0 : pct < 80 ? 1 : 2;
-      proverbEl.textContent = LOADING_PROVERBS[pIdx];
     });
 
-    // Apply saved cosmetics, map & graphics settings
     this.diorama.setHighQualityPost(this.progression.data.highQualityPost);
     this.diorama.setArmySkin(this.progression.data.equippedArmySkin);
     this.diorama.setVfxSkin(this.progression.data.equippedVfxSkin);
     this.diorama.applyMap(this.progression.data.selectedMap);
 
     this.diorama.syncPieces(this.game.pieces);
-    this.enterTitleHub();
+    this.enterTitleHub(true);
     this.diorama.startLoop();
 
     setTimeout(() => {
-      overlay.classList.add('fade-out');
-      setTimeout(() => overlay.classList.add('hidden'), 520);
+      overlay.classList.add('part-clouds');
+      setTimeout(() => {
+        overlay.classList.add('hidden');
+        if (this.pwa.isOnline) {
+          this.online.checkInitialEntry();
+        }
+      }, 760);
     }, 220);
   }
 
   // =========================================================
-  // NAVIGATION: TITLE HUB <-> BATTLE MODES
+  // NAVIGATION: CLEAN 3D DIORAMA HUB <-> MINIMAL BATTLE HUD
   // =========================================================
 
-  public enterTitleHub(): void {
+  public enterTitleHub(isInitialBoot = false): void {
+    if (this.sessionKind === 'online') {
+      this.online.leaveOnlineMatch();
+    }
     this.cancelPendingAi();
     this.isBusyAnimating = false;
     this.sessionKind = 'hub';
@@ -150,17 +223,21 @@ class CommercialXiangqiProduct {
     }
 
     this.closeAllModals();
+    document.getElementById('online-ask-bar')!.classList.add('hidden');
+    document.getElementById('btn-online-reconnect')!.classList.add('hidden');
+    document.getElementById('btn-battle-menu')!.classList.add('hidden');
+    document.getElementById('online-emote-popover')!.classList.add('hidden');
     document.getElementById('battle-hud')!.classList.add('hidden');
     document.getElementById('battle-center-status')!.classList.add('hidden');
-    document.getElementById('btn-home-hub')!.classList.add('hidden');
+    document.querySelectorAll('.hub-only-btn').forEach((el) => el.classList.remove('hidden'));
     document.getElementById('hub-screen')!.classList.remove('hidden');
 
     this.game.reset();
     this.diorama.applyMap(this.progression.data.selectedMap);
     this.diorama.syncPieces(this.game.pieces);
-    this.diorama.enterTitleHubCamera();
+    this.diorama.enterTitleHubCamera(isInitialBoot);
 
-    this.refreshGlobalEconomyBar();
+    this.refreshCurrenciesAndBadges();
     this.refreshHubCards();
   }
 
@@ -175,13 +252,15 @@ class CommercialXiangqiProduct {
     this.playerSide = 'red';
     this.difficulty = stage.aiDifficulty;
 
+    // Campaign automatically binds its bespoke 3D sky-island & weather!
     this.diorama.applyMap(stage.mapId);
     this.game.loadCustomPieces(stage.buildPieces(), 'red');
     this.launchBattleView(
       stage.title,
-      '楚汉战役 · 剧情关',
+      '楚汉战役',
       `${stage.bossTitle} · ${stage.bossName}`,
-      stage.bossQuote
+      stage.bossQuote,
+      stage.artUrl
     );
   }
 
@@ -196,22 +275,25 @@ class CommercialXiangqiProduct {
     this.playerSide = 'red';
     this.difficulty = 3;
 
+    // Endgame trial automatically binds its bespoke 3D sky-island & weather!
     this.diorama.applyMap(puzzle.mapId);
     this.game.loadCustomPieces(puzzle.buildPieces(), 'red');
     this.launchBattleView(
-      puzzle.title,
+      `${puzzle.title} · 限${puzzle.maxPlayerMoves}步`,
       `千古残局 · ${puzzle.tacticTag}`,
       puzzle.title,
-      puzzle.poemHint
+      puzzle.poemHint,
+      './art/banner_puzzles.webp'
     );
   }
 
-  public startSkirmishMatch(
-    kind: 'ranked' | 'pve' | 'pvp' | 'ava',
-    side: Faction,
-    diff: 1 | 2 | 3,
-    mapId: MapId
-  ): void {
+  private pickAutoDuelMap(): MapId {
+    const unlocked = MAP_ORDER.filter((m) => this.progression.isMapUnlocked(m));
+    if (unlocked.length <= 1) return this.progression.data.selectedMap;
+    return unlocked[Math.floor(Math.random() * unlocked.length)];
+  }
+
+  public startCommanderDuel(kind: 'ranked' | 'pvp', side: Faction, diff: 1 | 2 | 3): void {
     this.sound.unlockAndStartBgm();
     this.cancelPendingAi();
     this.closeAllModals();
@@ -222,29 +304,144 @@ class CommercialXiangqiProduct {
     this.playerSide = side;
     this.difficulty = diff;
 
-    this.progression.data.selectedMap = mapId;
-    this.progression.save();
-
-    this.diorama.applyMap(mapId);
+    const autoMap = this.pickAutoDuelMap();
+    this.diorama.applyMap(autoMap);
     this.game.reset();
 
-    const labelMap = {
-      ranked: '天梯排位赛',
-      pve: '自由人机演武',
-      pvp: '双人同屏博弈',
-      ava: '双 AI 观战演武',
-    };
+    if (kind === 'pvp') {
+      this.launchBattleView(
+        `同屏双人 · ${MAP_SHORT_NAMES[autoMap]}`,
+        '同屏双人对弈'
+      );
+    } else {
+      const cmdName = COMMANDER_NAMES[diff];
+      this.launchBattleView(
+        `对战 ${cmdName} · ${MAP_SHORT_NAMES[autoMap]}`,
+        `演武排位 · ${cmdName}`,
+        `敌帅登场 · ${cmdName}`,
+        `当前战场：${MAP_THEMES[autoMap].name}（获胜晋升统帅军衔）`,
+        MAP_THUMB_URLS[autoMap]
+      );
+    }
+  }
+
+  public startOnlineMatch(round: XiangqiOnlineRound, isResume: boolean): void {
+    this.sound.unlockAndStartBgm();
+    this.cancelPendingAi();
+    this.closeAllModals();
+
+    this.sessionKind = 'online';
+    this.activeCampaign = null;
+    this.activePuzzle = null;
+    this.playerSide = round.myFaction;
+
+    this.diorama.applyMap(round.mapId);
+    this.game.reset();
+    for (const code of round.moves) {
+      const legal = resolveEncodedMoveOnGame(this.game, code);
+      if (legal) {
+        this.game.makeMove(legal);
+      }
+    }
+
+    const sideText = this.playerSide === 'red' ? '我方执红先行' : '我方执黑后行';
+    const mapTitle = MAP_THEMES[round.mapId].name.split(' · ')[0];
+    const subQuote = isResume
+      ? `已恢复至第 ${this.game.history.length + 1} 手 · ${mapTitle}`
+      : `${sideText} · 随机战场「${mapTitle}」`;
+
     this.launchBattleView(
-      `${labelMap[kind]} · ${MAP_THEMES[mapId].name.split(' · ')[0]}`,
-      labelMap[kind]
+      `对战 ${this.online.opponentNick} · ${MAP_SHORT_NAMES[round.mapId]}`,
+      '好友实时联机',
+      `${this.online.myNick} VS ${this.online.opponentNick}`,
+      subQuote,
+      './art/banner_online.webp'
     );
+
+    const lastMove = this.game.history[this.game.history.length - 1]?.move;
+    this.diorama.vfx.showLastMove(lastMove?.from ?? null, lastMove?.to ?? null);
+    this.diorama.vfx.showCheckAlert(
+      this.game.isCurrentTurnInCheck() ? findGeneral(this.game.grid, this.game.turn) : null
+    );
+    void this.drainOnlineMoves();
+  }
+
+  private syncOnlineResetOrUndo(kind: 'undo' | 'rematch'): void {
+    if (this.sessionKind !== 'online' || !this.online.round) return;
+    const round = this.online.round;
+    document.getElementById('gameover-modal')!.classList.add('hidden');
+    this.isBusyAnimating = false;
+    this.clearSelection();
+
+    this.playerSide = round.myFaction;
+    this.game.reset();
+    for (const code of round.moves) {
+      const legal = resolveEncodedMoveOnGame(this.game, code);
+      if (legal) {
+        this.game.makeMove(legal);
+      }
+    }
+
+    this.diorama.syncPieces(this.game.pieces);
+    const prev = this.game.history[this.game.history.length - 1]?.move;
+    this.diorama.vfx.showLastMove(prev?.from ?? null, prev?.to ?? null);
+    this.diorama.vfx.showHintMove(null);
+    this.diorama.vfx.showCheckAlert(
+      this.game.isCurrentTurnInCheck() ? findGeneral(this.game.grid, this.game.turn) : null
+    );
+
+    if (kind === 'rematch') {
+      const preset: CameraPreset =
+        this.playerSide === 'black'
+          ? 'black'
+          : this.diorama.isPortraitViewport()
+            ? 'red'
+            : 'diorama';
+      this.battleViewMode = preset === 'diorama' ? 'diorama' : 'front';
+      this.diorama.configureTouchControls('battle_locked');
+      this.diorama.setCameraPreset(preset);
+      this.syncCamButtons(preset);
+      this.updateBattleCamModeLabel();
+    }
+
+    this.refreshBattleHud();
+  }
+
+  private async drainOnlineMoves(): Promise<void> {
+    if (this.sessionKind !== 'online' || !this.online.round || this.isBusyAnimating) {
+      return;
+    }
+    const round = this.online.round;
+    while (
+      this.sessionKind === 'online' &&
+      !this.isBusyAnimating &&
+      this.game.history.length < round.moves.length
+    ) {
+      const nextCode = round.moves[this.game.history.length];
+      const resolved = resolveEncodedMoveOnGame(this.game, nextCode);
+      if (!resolved) {
+        this.online.link?.fail('棋谱校验异常，已断开保护当前局面。');
+        return;
+      }
+      await this.executeMove(resolved);
+    }
+
+    if (
+      this.sessionKind === 'online' &&
+      round.finished &&
+      this.game.history.length === round.moves.length &&
+      document.getElementById('gameover-modal')!.classList.contains('hidden')
+    ) {
+      this.settleFinishedMatch(round.winner, round.endReason);
+    }
   }
 
   private launchBattleView(
     stageLabel: string,
     modeHeader: string,
     toastTitle?: string,
-    toastQuote?: string
+    toastQuote?: string,
+    toastThumbUrl?: string
   ): void {
     this.isBusyAnimating = false;
     this.clearSelection();
@@ -253,41 +450,116 @@ class CommercialXiangqiProduct {
     this.diorama.vfx.showHintMove(null);
 
     document.getElementById('hub-screen')!.classList.add('hidden');
+    document.querySelectorAll('.hub-only-btn').forEach((el) => el.classList.add('hidden'));
+
+    const isOnline = this.sessionKind === 'online';
+    document.getElementById('online-emote-popover')!.classList.add('hidden');
+
+    // Adapt Bottom-Right 3D Corner Orbs & Pause Command Menu for Online vs Offline
+    const hintImg = document.getElementById('img-btn-hint') as HTMLImageElement;
+    hintImg.src = isOnline ? './art/relics/relic_emote.webp' : './art/relics/relic_hint.webp';
+    document.getElementById('lbl-btn-hint')!.textContent = isOnline ? '军令' : '锦囊';
+
+    document.getElementById('lbl-pause-restart')!.textContent = isOnline
+      ? '提议言和'
+      : '重新开局';
+    document.getElementById('lbl-pause-secondary')!.textContent = isOnline
+      ? '投子认负'
+      : '微距兵鉴';
+    (document.getElementById('img-pause-secondary') as HTMLImageElement).src = isOnline
+      ? './art/relics/seal_defeat.webp'
+      : './art/relics/relic_armory.webp';
+
     document.getElementById('battle-hud')!.classList.remove('hidden');
     document.getElementById('battle-center-status')!.classList.remove('hidden');
-    document.getElementById('btn-home-hub')!.classList.remove('hidden');
+    document.getElementById('btn-battle-menu')!.classList.remove('hidden');
 
     document.getElementById('battle-stage-label')!.textContent = stageLabel;
-    document.getElementById('battle-mode-title')!.textContent = `军机处 · ${modeHeader}`;
+    document.getElementById('battle-mode-title')!.textContent = modeHeader;
+    document.getElementById('pause-stage-title')!.textContent = stageLabel;
 
-    this.populateBattleMapPills();
     this.diorama.syncPieces(this.game.pieces);
-    this.diorama.setCameraPreset(this.playerSide === 'black' ? 'black' : 'diorama');
-    this.syncCamButtons(this.playerSide === 'black' ? 'black' : 'diorama');
+
+    const useFrontTactical =
+      this.diorama.isPortraitViewport() || this.playerSide === 'black' || isOnline;
+    const initialPreset: CameraPreset = useFrontTactical
+      ? this.playerSide === 'black'
+        ? 'black'
+        : 'red'
+      : 'diorama';
+
+    this.battleViewMode = initialPreset === 'diorama' ? 'diorama' : 'front';
+    this.diorama.configureTouchControls('battle_locked');
+    this.diorama.setCameraPreset(initialPreset);
+    this.syncCamButtons(initialPreset);
+    this.updateBattleCamModeLabel();
 
     if (toastTitle && toastQuote) {
-      this.showBossIntroToast(modeHeader, toastTitle, toastQuote);
+      this.showBossIntroToast(modeHeader, toastTitle, toastQuote, toastThumbUrl);
     }
 
     this.refreshBattleHud();
     this.scheduleAiIfNeeded();
   }
 
-  private showBossIntroToast(tag: string, title: string, quote: string): void {
+  private cycleBattleCameraMode(): void {
+    const frontPreset: CameraPreset = this.playerSide === 'black' ? 'black' : 'red';
+    if (this.battleViewMode === 'front') {
+      this.battleViewMode = 'diorama';
+      this.diorama.configureTouchControls('battle_locked');
+      this.diorama.setCameraPreset('diorama');
+      this.syncCamButtons('diorama');
+    } else if (this.battleViewMode === 'diorama') {
+      this.battleViewMode = 'free';
+      this.diorama.configureTouchControls('hub_or_free');
+    } else {
+      this.battleViewMode = 'front';
+      this.diorama.configureTouchControls('battle_locked');
+      this.diorama.setCameraPreset(frontPreset);
+      this.syncCamButtons(frontPreset);
+    }
+    this.updateBattleCamModeLabel();
+  }
+
+  private updateBattleCamModeLabel(): void {
+    const lbl = document.getElementById('cam-mode-label')!;
+    if (this.battleViewMode === 'front') {
+      lbl.textContent = '正向';
+    } else if (this.battleViewMode === 'diorama') {
+      lbl.textContent = '斜视';
+    } else {
+      lbl.textContent = '自由';
+    }
+  }
+
+  private showBossIntroToast(
+    tag: string,
+    title: string,
+    quote: string,
+    thumbUrl?: string
+  ): void {
     const el = document.getElementById('boss-intro-toast')!;
+    const thumb = document.getElementById('boss-intro-thumb') as HTMLImageElement;
     document.getElementById('boss-intro-tag')!.textContent = tag;
     document.getElementById('boss-intro-title')!.textContent = title;
     document.getElementById('boss-intro-quote')!.textContent = quote;
+
+    if (thumbUrl) {
+      thumb.src = thumbUrl;
+      thumb.classList.remove('hidden');
+    } else {
+      thumb.classList.add('hidden');
+    }
     el.classList.remove('hidden');
 
     if (this.introToastTimer !== null) clearTimeout(this.introToastTimer);
     this.introToastTimer = window.setTimeout(() => {
       el.classList.add('hidden');
-    }, 3800);
+    }, 3400);
   }
 
   // =========================================================
-  // CORE GAMEPLAY & AI WORKER
+  // CORE GAMEPLAY, 3D HOVER SELECTION & AI WORKER
   // =========================================================
 
   private bindWorker(): void {
@@ -295,7 +567,7 @@ class CommercialXiangqiProduct {
       const { reqId, move } = ev.data;
       if (reqId === this.pendingHintReqId) {
         this.pendingHintReqId = -1;
-        if (move && !this.isBusyAnimating) {
+        if (move && !this.isBusyAnimating && this.sessionKind !== 'online') {
           this.diorama.vfx.showHintMove(move);
           const [wx, , wz] = boardToWorld(move.from.file, move.from.rank);
           this.spawnFloatingCallout(
@@ -310,8 +582,8 @@ class CommercialXiangqiProduct {
 
       if (reqId === this.activeAiTurnReqId) {
         this.activeAiTurnReqId = -1;
-        if (move) {
-          this.executeMove(move);
+        if (move && this.sessionKind !== 'online') {
+          void this.executeMove(move);
         }
       }
     };
@@ -319,8 +591,14 @@ class CommercialXiangqiProduct {
 
   private isHumanTurn(): boolean {
     if (this.sessionKind === 'hub') return false;
+    if (this.sessionKind === 'online') {
+      return Boolean(
+        this.online.isAvailable &&
+          this.online.round?.myTurn &&
+          this.game.turn === this.playerSide
+      );
+    }
     if (this.sessionKind === 'pvp') return true;
-    if (this.sessionKind === 'ava') return false;
     return this.game.turn === this.playerSide;
   }
 
@@ -328,6 +606,7 @@ class CommercialXiangqiProduct {
     this.sound.unlockAndStartBgm();
     if (this.sessionKind === 'hub' || this.isBusyAnimating) return;
     if (this.game.getOutcome().finished) return;
+    if (this.sessionKind === 'online' && this.online.round?.finished) return;
     if (!this.isHumanTurn()) return;
 
     this.diorama.vfx.showHintMove(null);
@@ -338,7 +617,11 @@ class CommercialXiangqiProduct {
       );
       if (chosen) {
         this.clearSelection();
-        this.executeMove(chosen);
+        if (this.sessionKind === 'online') {
+          this.online.trySendLocalMove(chosen);
+        } else {
+          void this.executeMove(chosen);
+        }
         return;
       }
     }
@@ -347,6 +630,7 @@ class CommercialXiangqiProduct {
     if (clickedPiece && clickedPiece.faction === this.game.turn) {
       this.sound.playSelect();
       this.selectedCoord = coord;
+      this.diorama.selectedBoardCoord = coord;
       this.currentLegalMoves = this.game.getLegalMovesFor(coord.file, coord.rank);
       this.diorama.vfx.showSelectionAndLegalMoves(coord, this.currentLegalMoves);
     } else {
@@ -356,6 +640,7 @@ class CommercialXiangqiProduct {
 
   private clearSelection(): void {
     this.selectedCoord = null;
+    this.diorama.selectedBoardCoord = null;
     this.currentLegalMoves = [];
     this.diorama.vfx.showSelectionAndLegalMoves(null, []);
   }
@@ -369,11 +654,7 @@ class CommercialXiangqiProduct {
     const finalized = this.game.makeMove(rawMove);
     this.diorama.vfx.showLastMove(finalized.from, finalized.to);
 
-    if (
-      finalized.captured &&
-      this.sessionKind !== 'ava' &&
-      finalized.faction === this.playerSide
-    ) {
+    if (finalized.captured && finalized.faction === this.playerSide) {
       if (finalized.pieceType === 'cannon' && finalized.screenCoord) {
         this.progression.data.cannonKills += 1;
       } else if (finalized.pieceType === 'horse') {
@@ -392,7 +673,30 @@ class CommercialXiangqiProduct {
 
     this.isBusyAnimating = false;
     this.refreshBattleHud();
-    this.refreshGlobalEconomyBar();
+    this.refreshCurrenciesAndBadges();
+
+    if (this.sessionKind === 'online') {
+      if (this.game.isCurrentTurnInCheck()) {
+        this.sound.playCheckHorn();
+        const genCoord = findGeneral(this.game.grid, this.game.turn);
+        this.diorama.vfx.showCheckAlert(genCoord);
+        if (genCoord) {
+          const [gx, , gz] = boardToWorld(genCoord.file, genCoord.rank);
+          this.spawnFloatingCallout(new THREE.Vector3(gx, 1.55, gz), '將軍！');
+        }
+      } else {
+        this.diorama.vfx.showCheckAlert(null);
+      }
+
+      if (this.online.round && this.game.history.length < this.online.round.moves.length) {
+        void this.drainOnlineMoves();
+        return;
+      }
+      if (this.online.round?.finished) {
+        this.settleFinishedMatch(this.online.round.winner, this.online.round.endReason);
+      }
+      return;
+    }
 
     const outcome = this.game.getOutcome();
     if (outcome.finished) {
@@ -417,7 +721,7 @@ class CommercialXiangqiProduct {
       this.diorama.vfx.showCheckAlert(genCoord);
       if (genCoord) {
         const [gx, , gz] = boardToWorld(genCoord.file, genCoord.rank);
-        this.spawnFloatingCallout(new THREE.Vector3(gx, 1.55, gz), '將軍！护驾！');
+        this.spawnFloatingCallout(new THREE.Vector3(gx, 1.55, gz), '將軍！');
       }
     } else {
       this.diorama.vfx.showCheckAlert(null);
@@ -431,18 +735,14 @@ class CommercialXiangqiProduct {
     pData.totalMatches += 1;
 
     const playerWon =
-      this.sessionKind === 'pvp'
-        ? winner === 'red'
-        : this.sessionKind === 'ava'
-        ? true
-        : winner === this.playerSide;
+      this.sessionKind === 'pvp' ? winner === 'red' : winner === this.playerSide;
 
     const rewardTags: string[] = [];
     let earnedStars = 0;
     let objChecklistHtml = '';
     let nextStageAction: (() => void) | null = null;
 
-    if (playerWon && this.sessionKind !== 'ava') {
+    if (playerWon) {
       this.sound.playVictoryFanfare();
       pData.totalWins += 1;
     }
@@ -473,22 +773,22 @@ class CommercialXiangqiProduct {
         pData.coins += coinGain;
         pData.jade += jadeGain;
         rewardTags.push(
-          `${svgIco('coin')} +${coinGain} 虎符铜钱`,
-          `${svgIco('jade')} +${jadeGain} 战功玉璧`
+          `${relicImg('relic_coin')} +${coinGain} 铜钱`,
+          `${relicImg('relic_jade')} +${jadeGain} 玉璧`
         );
 
         if (st.unlocksMap && this.progression.grantMapFree(st.unlocksMap)) {
           rewardTags.push(
-            `${svgIco('map')} 解锁新沙盘：${MAP_THEMES[st.unlocksMap].name.split(' · ')[0]}`
+            `解锁沙盘「${MAP_THEMES[st.unlocksMap].name.split(' · ')[0]}」`
           );
         }
 
         objChecklistHtml = `
-          <div>${c1 ? '◆ [达成]' : '◇ [未达]'} ★ ${st.starDescriptions[0]}</div>
-          <div>${c2 ? '◆ [达成]' : '◇ [未达]'} ★ ${st.starDescriptions[1]} (当前 ${Math.ceil(
+          <div>${c1 ? '★ 达成' : '☆ 未达'} · ${st.starDescriptions[0]}</div>
+          <div>${c2 ? '★ 达成' : '☆ 未达'} · ${st.starDescriptions[1]} (${Math.ceil(
           plies / 2
         )} 回合)</div>
-          <div>${c3 ? '◆ [达成]' : '◇ [未达]'} ★ ${st.starDescriptions[2]} (阵亡 ${redLost} 子)</div>
+          <div>${c3 ? '★ 达成' : '☆ 未达'} · ${st.starDescriptions[2]} (损 ${redLost} 子)</div>
         `;
 
         const nextIdx = CAMPAIGN_STAGES.findIndex((c) => c.id === st.id) + 1;
@@ -509,8 +809,8 @@ class CommercialXiangqiProduct {
         pData.coins += coinGain;
         pData.jade += jadeGain;
         rewardTags.push(
-          `${svgIco('coin')} +${coinGain} 虎符铜钱`,
-          `${svgIco('jade')} +${jadeGain} 战功玉璧`
+          `${relicImg('relic_coin')} +${coinGain} 铜钱`,
+          `${relicImg('relic_jade')} +${jadeGain} 玉璧`
         );
 
         const nextIdx = ENDGAME_PUZZLES.findIndex((x) => x.id === pz.id) + 1;
@@ -518,6 +818,21 @@ class CommercialXiangqiProduct {
           const nextPz = ENDGAME_PUZZLES[nextIdx];
           nextStageAction = () => this.startEndgamePuzzle(nextPz);
         }
+      }
+    } else if (this.sessionKind === 'online') {
+      if (winner === this.playerSide) {
+        pData.coins += 180;
+        pData.jade += 12;
+        rewardTags.push(
+          `${relicImg('relic_coin')} +180 铜钱`,
+          `${relicImg('relic_jade')} +12 玉璧`
+        );
+      } else if (winner === 'draw') {
+        pData.coins += 90;
+        rewardTags.push(`${relicImg('relic_coin')} +90 铜钱`);
+      } else {
+        pData.coins += 45;
+        rewardTags.push(`${relicImg('relic_coin')} +45 铜钱`);
       }
     } else if (this.sessionKind === 'ranked') {
       if (winner === this.playerSide) {
@@ -527,50 +842,50 @@ class CommercialXiangqiProduct {
         pData.coins += coinGain;
         pData.jade += 8;
         rewardTags.push(
-          `${svgIco('crown')} 统帅战力 +${eloGain} (${pData.elo})`,
-          `${svgIco('coin')} +${coinGain} 铜钱`,
-          `${svgIco('jade')} +8 玉璧`
+          `${relicImg('relic_trophy')} 战力 +${eloGain} (${pData.elo})`,
+          `${relicImg('relic_coin')} +${coinGain}`,
+          `${relicImg('relic_jade')} +8`
         );
       } else if (winner !== 'draw') {
         const eloLoss = 14;
         pData.elo = Math.max(900, pData.elo - eloLoss);
         pData.coins += 30;
-        rewardTags.push(
-          `统帅战力 -${eloLoss} (${pData.elo})`,
-          `${svgIco('coin')} +30 抚恤铜钱`
-        );
+        rewardTags.push(`战力 -${eloLoss} (${pData.elo})`, `${relicImg('relic_coin')} +30`);
       }
-    } else if (this.sessionKind === 'pve' && winner === this.playerSide) {
-      pData.coins += 80;
-      rewardTags.push(`${svgIco('coin')} +80 演武赏金`);
     }
 
     this.progression.save();
-    this.refreshGlobalEconomyBar();
+    this.refreshCurrenciesAndBadges();
 
+    document.getElementById('pause-menu-modal')!.classList.add('hidden');
     const modal = document.getElementById('gameover-modal')!;
-    const seal = document.getElementById('gameover-seal')!;
+    const sealImg = document.getElementById('gameover-3d-seal') as HTMLImageElement;
     const title = document.getElementById('gameover-title')!;
     const sub = document.getElementById('gameover-subtitle')!;
     const starsEl = document.getElementById('settlement-stars')!;
     const objEl = document.getElementById('settlement-objectives')!;
     const rewEl = document.getElementById('settlement-rewards')!;
     const btnNext = document.getElementById('btn-next-stage')!;
+    const btnRematch = document.getElementById('btn-rematch')!;
 
     if (this.sessionKind === 'pvp') {
-      seal.textContent = winner === 'red' ? '帥' : '將';
-      title.textContent = winner === 'red' ? '汉红军团获胜！' : '楚黑军团获胜！';
+      sealImg.src =
+        winner === 'red' ? './art/relics/token_red.webp' : './art/relics/token_black.webp';
+      title.textContent = winner === 'red' ? '红方获胜！' : '黑方获胜！';
     } else if (winner === 'draw') {
-      seal.textContent = '和';
-      title.textContent = '鸣金收兵 · 握手言和';
+      sealImg.src = './art/relics/mode_online.webp';
+      title.textContent = '握手言和';
     } else if (playerWon) {
-      seal.textContent = '凱';
-      title.textContent = '大获全胜 · 凯旋而归！';
+      sealImg.src = './art/relics/seal_victory.webp';
+      title.textContent = '大获全胜！';
     } else {
-      seal.textContent = '敗';
-      title.textContent = '胜败乃兵家常事';
+      sealImg.src = './art/relics/seal_defeat.webp';
+      title.textContent = '惜败一局';
     }
     sub.textContent = reason;
+
+    btnRematch.textContent =
+      this.sessionKind === 'online' ? '邀对手换边再战' : '再战一局';
 
     if (earnedStars > 0) {
       starsEl.classList.remove('hidden');
@@ -601,77 +916,33 @@ class CommercialXiangqiProduct {
     }
 
     modal.classList.remove('hidden');
-  }
-
-  public async triggerCannonShowcaseBattle(): Promise<void> {
-    this.sound.unlockAndStartBgm();
-    if (this.isBusyAnimating) return;
-    this.cancelPendingAi();
-    this.closeAllModals();
-
-    this.sessionKind = 'pve';
-    this.activeCampaign = null;
-    this.activePuzzle = null;
-    this.playerSide = 'red';
-    this.difficulty = 2;
-
-    const custom: Piece[] = [
-      { id: 'r_gen', type: 'general', faction: 'red', file: 4, rank: 0 },
-      { id: 'r_adv1', type: 'advisor', faction: 'red', file: 3, rank: 0 },
-      { id: 'r_adv2', type: 'advisor', faction: 'red', file: 5, rank: 1 },
-      { id: 'r_ele1', type: 'elephant', faction: 'red', file: 2, rank: 0 },
-      { id: 'r_ele2', type: 'elephant', faction: 'red', file: 6, rank: 2 },
-      { id: 'r_hor1', type: 'horse', faction: 'red', file: 2, rank: 2 },
-      { id: 'r_hor2', type: 'horse', faction: 'red', file: 7, rank: 2 },
-      { id: 'r_cha1', type: 'chariot', faction: 'red', file: 0, rank: 1 },
-      { id: 'r_cha2', type: 'chariot', faction: 'red', file: 8, rank: 0 },
-      { id: 'r_can1', type: 'cannon', faction: 'red', file: 4, rank: 2 },
-      { id: 'r_can2', type: 'cannon', faction: 'red', file: 1, rank: 2 },
-      { id: 'r_sol1', type: 'soldier', faction: 'red', file: 0, rank: 3 },
-      { id: 'r_sol2', type: 'soldier', faction: 'red', file: 4, rank: 4 },
-      { id: 'r_sol3', type: 'soldier', faction: 'red', file: 6, rank: 3 },
-      { id: 'r_sol4', type: 'soldier', faction: 'red', file: 8, rank: 3 },
-
-      { id: 'b_gen', type: 'general', faction: 'black', file: 4, rank: 9 },
-      { id: 'b_adv1', type: 'advisor', faction: 'black', file: 3, rank: 9 },
-      { id: 'b_adv2', type: 'advisor', faction: 'black', file: 5, rank: 8 },
-      { id: 'b_ele1', type: 'elephant', faction: 'black', file: 2, rank: 9 },
-      { id: 'b_ele2', type: 'elephant', faction: 'black', file: 6, rank: 7 },
-      { id: 'b_hor1', type: 'horse', faction: 'black', file: 2, rank: 7 },
-      { id: 'b_hor2', type: 'horse', faction: 'black', file: 6, rank: 6 },
-      { id: 'b_cha1', type: 'chariot', faction: 'black', file: 1, rank: 9 },
-      { id: 'b_cha2', type: 'chariot', faction: 'black', file: 8, rank: 8 },
-      { id: 'b_can1', type: 'cannon', faction: 'black', file: 1, rank: 7 },
-      { id: 'b_can2', type: 'cannon', faction: 'black', file: 7, rank: 7 },
-      { id: 'b_sol1', type: 'soldier', faction: 'black', file: 0, rank: 6 },
-      { id: 'b_sol2', type: 'soldier', faction: 'black', file: 4, rank: 6 },
-      { id: 'b_sol3', type: 'soldier', faction: 'black', file: 8, rank: 6 },
-    ];
-
-    this.game.loadCustomPieces(custom, 'red');
-    this.launchBattleView('重炮演武 · 楚河实战', '隔山重炮演武');
-
-    const cannonMoves = this.game.getLegalMovesFor(4, 2);
-    const strikeMove = cannonMoves.find((m) => m.to.file === 4 && m.to.rank === 6);
-    if (strikeMove) {
-      await new Promise((r) => setTimeout(r, 260));
-      await this.executeMove(strikeMove);
-    }
+    this.refreshBattleHud();
   }
 
   private scheduleAiIfNeeded(): void {
-    if (this.avaTimer !== null) {
-      clearTimeout(this.avaTimer);
-      this.avaTimer = null;
+    if (this.aiTimer !== null) {
+      clearTimeout(this.aiTimer);
+      this.aiTimer = null;
     }
-    if (this.sessionKind === 'hub' || this.isBusyAnimating || this.game.getOutcome().finished) {
+    if (
+      this.sessionKind === 'hub' ||
+      this.sessionKind === 'online' ||
+      this.isBusyAnimating ||
+      this.game.getOutcome().finished
+    ) {
       return;
     }
     if (this.isHumanTurn()) return;
 
-    const delay = this.sessionKind === 'ava' ? 420 : 250;
-    this.avaTimer = window.setTimeout(() => {
-      if (this.isBusyAnimating || this.game.getOutcome().finished || this.isHumanTurn()) return;
+    this.aiTimer = window.setTimeout(() => {
+      if (
+        this.sessionKind === 'online' ||
+        this.isBusyAnimating ||
+        this.game.getOutcome().finished ||
+        this.isHumanTurn()
+      ) {
+        return;
+      }
       const reqId = ++this.aiReqCounter;
       this.activeAiTurnReqId = reqId;
       this.aiWorker.postMessage({
@@ -680,34 +951,65 @@ class CommercialXiangqiProduct {
         faction: this.game.turn,
         difficulty: this.difficulty,
       });
-    }, delay);
+    }, 260);
   }
 
-  private restartCurrentBattle(): void {
+  private restartOfflineOrProposeOnlineDraw(): void {
     if (this.isBusyAnimating) return;
-    document.getElementById('gameover-modal')!.classList.add('hidden');
+    document.getElementById('pause-menu-modal')!.classList.add('hidden');
 
+    if (this.sessionKind === 'online') {
+      if (!this.online.round || !this.online.isAvailable) return;
+      if (!this.online.round.canAsk(this.online.round.side, 'draw')) {
+        this.showBossIntroToast('云海联机', '尚不可议和', '双方各落一子后方可提议握手言和。');
+        return;
+      }
+      this.online.requestNegotiation('draw');
+      return;
+    }
+
+    document.getElementById('gameover-modal')!.classList.add('hidden');
     if (this.sessionKind === 'campaign' && this.activeCampaign) {
       this.startCampaignStage(this.activeCampaign);
     } else if (this.sessionKind === 'puzzle' && this.activePuzzle) {
       this.startEndgamePuzzle(this.activePuzzle);
-    } else if (
-      this.sessionKind === 'ranked' ||
-      this.sessionKind === 'pve' ||
-      this.sessionKind === 'pvp' ||
-      this.sessionKind === 'ava'
-    ) {
-      this.startSkirmishMatch(
-        this.sessionKind,
-        this.playerSide,
-        this.difficulty,
-        this.diorama.currentMap
-      );
+    } else if (this.sessionKind === 'ranked' || this.sessionKind === 'pvp') {
+      this.startCommanderDuel(this.sessionKind, this.playerSide, this.difficulty);
     }
   }
 
+  private handleOnlineRematchClick(): void {
+    const round = this.online.round;
+    if (!this.online.isAvailable || !round) {
+      document.getElementById('gameover-modal')!.classList.add('hidden');
+      this.online.openModal();
+      return;
+    }
+    if (
+      round.asking &&
+      round.asking.by !== round.side &&
+      round.asking.kind === 'rematch'
+    ) {
+      this.online.respondToAsk(true);
+      return;
+    }
+    this.online.requestNegotiation('rematch');
+  }
+
   private handleUndo(): void {
-    if (this.isBusyAnimating || this.game.history.length === 0) return;
+    if (this.isBusyAnimating) return;
+
+    if (this.sessionKind === 'online') {
+      if (!this.online.round || !this.online.isAvailable) return;
+      if (!this.online.round.canAsk(this.online.round.side, 'undo')) {
+        this.showBossIntroToast('云海联机', '暂不可悔棋', '至少落子后且无待处理协商时方可请求悔棋。');
+        return;
+      }
+      this.online.requestNegotiation('undo');
+      return;
+    }
+
+    if (this.game.history.length === 0) return;
     this.cancelPendingAi();
     document.getElementById('gameover-modal')!.classList.add('hidden');
 
@@ -733,7 +1035,7 @@ class CommercialXiangqiProduct {
     this.refreshBattleHud();
   }
 
-  private requestHint(): void {
+  private requestOfflineHint(): void {
     if (this.isBusyAnimating || !this.isHumanTurn() || this.game.getOutcome().finished) return;
     const reqId = ++this.aiReqCounter;
     this.pendingHintReqId = reqId;
@@ -748,66 +1050,60 @@ class CommercialXiangqiProduct {
   private cancelPendingAi(): void {
     this.activeAiTurnReqId = -1;
     this.pendingHintReqId = -1;
-    if (this.avaTimer !== null) {
-      clearTimeout(this.avaTimer);
-      this.avaTimer = null;
+    if (this.aiTimer !== null) {
+      clearTimeout(this.aiTimer);
+      this.aiTimer = null;
     }
   }
 
   // =========================================================
-  // COMMERCIAL GAME UI RENDERERS
+  // 3D LOW-POLY FACETED UI RENDERERS
   // =========================================================
 
-  private refreshGlobalEconomyBar(): void {
+  private refreshCurrenciesAndBadges(): void {
     const p = this.progression.data;
-    const rank = getRankByElo(p.elo).current;
+    document.getElementById('armory-coins')!.textContent = `${p.coins}`;
+    document.getElementById('armory-jade')!.textContent = `${p.jade}`;
+    document.getElementById('ach-coins')!.textContent = `${p.coins}`;
+    document.getElementById('ach-jade')!.textContent = `${p.jade}`;
 
-    document.getElementById('hud-rank-icon')!.textContent = rank.icon;
-    document.getElementById('hud-rank-title')!.textContent = rank.title;
-    document.getElementById('hud-rank-elo')!.textContent = `${p.elo}`;
-    document.getElementById('hud-stars')!.textContent = `${this.progression.getTotalStars()}/24`;
-    document.getElementById('hud-coins')!.textContent = `${p.coins}`;
-    document.getElementById('hud-jade')!.textContent = `${p.jade}`;
+    const rank = getRankByElo(p.elo).current;
+    document.getElementById('duel-rank-text')!.textContent = `${rank.title} · ${p.elo}`;
 
     const unclaimed = this.progression.getUnclaimedAchievementCount();
     document.getElementById('ach-dot')!.classList.toggle('hidden', unclaimed === 0);
   }
 
-  private refreshHubCards(): void {
+  public refreshHubCards(): void {
     const p = this.progression.data;
     const clearedCamp = Object.values(p.campaignStars).filter((s) => s >= 1).length;
     document.getElementById(
       'hub-camp-prog'
-    )!.textContent = `进度：${clearedCamp} / 8 章 · ★ ${this.progression.getTotalStars()} / 24`;
+    )!.textContent = `${clearedCamp}/8 章 · ★${this.progression.getTotalStars()}`;
 
     const solvedPuz = Object.keys(p.solvedPuzzles).length;
-    document.getElementById('hub-puz-prog')!.textContent = `已破：${solvedPuz} / 6 局`;
+    document.getElementById('hub-puz-prog')!.textContent = `已破 ${solvedPuz}/6`;
 
     const rank = getRankByElo(p.elo).current;
-    document.getElementById('hub-rank-prog')!.textContent = `当前军衔：${rank.title} (${p.elo})`;
+    document.getElementById('hub-rank-prog')!.textContent = `${rank.title} · ${p.elo}`;
 
-    const skinName = ARMY_SKINS[p.equippedArmySkin].name.split(' · ')[0];
-    const vfxName = VFX_SKINS[p.equippedVfxSkin].name.split(' · ')[0];
-    document.getElementById('hub-skin-prog')!.textContent = `装备：${skinName} · ${vfxName}`;
+    document.getElementById('hub-online-prog')!.textContent = this.pwa.isOnline
+      ? '随机沙盘实时对战'
+      : '离线模式 · 需联网';
+  }
 
-    // Render Hub Quick 3D Panorama Switcher Pills
-    const mapPills = document.getElementById('hub-map-pills')!;
-    mapPills.innerHTML = '';
-    for (const mId of MAP_ORDER) {
-      const btn = document.createElement('button');
-      btn.textContent = MAP_SHORT_NAMES[mId];
-      btn.className = this.diorama.currentMap === mId ? 'active' : '';
-      btn.title = MAP_THEMES[mId].name;
-      btn.addEventListener('click', () => {
-        this.sound.playUiClick();
-        this.diorama.applyMap(mId);
-        if (this.progression.isMapUnlocked(mId)) {
-          this.progression.data.selectedMap = mId;
-          this.progression.save();
-        }
-        this.refreshHubCards();
-      });
-      mapPills.appendChild(btn);
+  private refreshPwaSettingsUi(): void {
+    const netEl = document.getElementById('perf-net-val');
+    if (netEl) {
+      netEl.textContent = this.pwa.isOnline ? '在线就绪' : '离线畅玩中';
+    }
+    const lbl = document.getElementById('lbl-install-pwa');
+    if (lbl) {
+      lbl.textContent = this.pwa.isStandalone
+        ? '已安装独立应用'
+        : this.pwa.canPromptInstall
+          ? '一键安装到主屏'
+          : '添加到主屏指引';
     }
   }
 
@@ -822,24 +1118,34 @@ class CommercialXiangqiProduct {
         .join('');
       const mapName = MAP_THEMES[st.mapId].name.split(' · ')[0];
       const unlockHtml = st.unlocksMap
-        ? `${svgIco('map')} 通关解锁「${MAP_THEMES[st.unlocksMap].name.split(' · ')[0]}」`
-        : `${svgIco('coin')} +${st.rewardCoins} · ${svgIco('jade')} +${st.rewardJade}`;
+        ? `通关解锁「${MAP_THEMES[st.unlocksMap].name.split(' · ')[0]}」`
+        : `${relicImg('relic_coin')} +${st.rewardCoins} · ${relicImg('relic_jade')} +${st.rewardJade}`;
 
       const card = document.createElement('div');
-      card.className = 'stage-card';
+      card.className = 'stage-card has-art';
       card.innerHTML = `
-        <div>
-          <div class="stage-card-top">
-            <span class="map-chip">战场：${mapName}</span>
-            <div class="star-row">${starHtml}</div>
+        <div class="stage-art-wrap">
+          <img src="${st.artUrl}" alt="${st.title}" width="880" height="495" class="stage-art-img" loading="lazy" />
+          <div class="stage-art-scrim">
+            <div class="stage-art-top">
+              <span class="art-glass-pill">第 ${st.chapterNum} 章 · ${mapName}</span>
+              <div class="art-stars-pill">${starHtml}</div>
+            </div>
+            <div class="stage-art-bottom">
+              <span class="art-boss-tag">守将：${st.bossTitle} · ${st.bossName}</span>
+            </div>
           </div>
-          <h3>${st.title}</h3>
-          <p>${st.subtitle} · 守将：<strong>${st.bossName}</strong></p>
-          <p class="stage-quote">${st.bossQuote}</p>
         </div>
-        <div class="stage-card-foot">
-          <span class="reward-hint">${unlockHtml}</span>
-          <button class="hud-btn primary-btn">${svgIco('swords')}<span>出征</span></button>
+        <div class="stage-card-body">
+          <div>
+            <h3>${st.title}</h3>
+            <p>${st.subtitle}</p>
+            <p class="stage-quote">${st.bossQuote}</p>
+          </div>
+          <div class="stage-card-foot">
+            <span class="reward-hint">${unlockHtml}</span>
+            <button type="button" class="lp-btn btn-crimson btn-compact">擂鼓出征</button>
+          </div>
         </div>
       `;
       card.querySelector('button')!.addEventListener('click', () => {
@@ -856,22 +1162,34 @@ class CommercialXiangqiProduct {
 
     for (const pz of ENDGAME_PUZZLES) {
       const solved = Boolean(this.progression.data.solvedPuzzles[pz.id]);
+      const thumbUrl = MAP_THUMB_URLS[pz.mapId];
+      const mapName = MAP_THEMES[pz.mapId].name.split(' · ')[0];
       const card = document.createElement('div');
-      card.className = 'stage-card';
+      card.className = 'stage-card has-art';
       card.innerHTML = `
-        <div>
-          <div class="stage-card-top">
-            <span class="map-chip">${pz.tacticTag} · 限 ${pz.maxPlayerMoves} 步</span>
-            <span class="reward-hint">${solved ? '◆ 已破阵' : '◇ 待破阵'}</span>
+        <div class="stage-art-wrap">
+          <img src="${thumbUrl}" alt="${pz.title}" width="560" height="315" class="stage-art-img" loading="lazy" />
+          <div class="stage-art-scrim">
+            <div class="stage-art-top">
+              <span class="art-glass-pill">${pz.tacticTag} · 限 ${pz.maxPlayerMoves} 步</span>
+              <span class="art-glass-pill">${solved ? '★ 已破阵' : '待破阵'}</span>
+            </div>
+            <div class="stage-art-bottom">
+              <span class="art-boss-tag">试炼战场：${mapName}</span>
+            </div>
           </div>
-          <h3>${pz.title}</h3>
-          <p class="stage-quote">${pz.poemHint}</p>
         </div>
-        <div class="stage-card-foot">
-          <span class="reward-hint">首破：${svgIco('coin')} +${pz.rewardCoins} · ${svgIco(
-        'jade'
-      )} +${pz.rewardJade}</span>
-          <button class="hud-btn primary-btn">${svgIco('scroll')}<span>破阵</span></button>
+        <div class="stage-card-body">
+          <div>
+            <h3>${pz.title}</h3>
+            <p class="stage-quote">${pz.poemHint}</p>
+          </div>
+          <div class="stage-card-foot">
+            <span class="reward-hint">${relicImg('relic_coin')} +${pz.rewardCoins} · ${relicImg('relic_jade')} +${
+        pz.rewardJade
+      }</span>
+            <button type="button" class="lp-btn btn-crimson btn-compact">入局破阵</button>
+          </div>
         </div>
       `;
       card.querySelector('button')!.addEventListener('click', () => {
@@ -882,40 +1200,10 @@ class CommercialXiangqiProduct {
     }
   }
 
-  private renderSkirmishMapList(): void {
-    const list = document.getElementById('skirmish-map-list')!;
-    list.innerHTML = '';
-    if (!this.progression.isMapUnlocked(this.skirmishSelectedMap)) {
-      this.skirmishSelectedMap = 'autumn_frontier';
-    }
-
-    for (const mId of MAP_ORDER) {
-      const cfg = MAP_THEMES[mId];
-      const unlocked = this.progression.isMapUnlocked(mId);
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `map-select-item ${this.skirmishSelectedMap === mId ? 'active' : ''} ${
-        unlocked ? '' : 'locked'
-      }`;
-      btn.innerHTML = `
-        <strong>${unlocked ? svgIco('map') : svgIco('lock')} ${cfg.name}</strong>
-        <span>${unlocked ? cfg.subtitle : `战役第 ${cfg.unlockCampaignStage} 章或军械库解锁`}</span>
-      `;
-      btn.addEventListener('click', () => {
-        this.sound.playUiClick();
-        this.diorama.applyMap(mId);
-        if (unlocked) {
-          this.skirmishSelectedMap = mId;
-          this.renderSkirmishMapList();
-        }
-      });
-      list.appendChild(btn);
-    }
-  }
-
   private renderArmoryContent(): void {
     const container = document.getElementById('armory-content')!;
     container.innerHTML = '';
+    this.refreshCurrenciesAndBadges();
     (document.getElementById('toggle-vip-unlock') as HTMLInputElement).checked =
       this.progression.data.vipAllUnlocked;
 
@@ -925,8 +1213,8 @@ class CommercialXiangqiProduct {
         const equipped = this.progression.data.equippedArmySkin === skin.id;
         const priceHtml =
           skin.costJade > 0
-            ? `${svgIco('jade')} ${skin.costJade} 玉璧`
-            : `${svgIco('coin')} ${skin.costCoins} 铜钱`;
+            ? `${relicImg('relic_jade')} ${skin.costJade} 玉璧`
+            : `${relicImg('relic_coin')} ${skin.costCoins} 铜钱`;
 
         const card = document.createElement('div');
         card.className = 'stage-card';
@@ -945,9 +1233,11 @@ class CommercialXiangqiProduct {
             <p>${skin.desc}</p>
           </div>
           <div class="stage-card-foot">
-            <span class="reward-hint">${owned ? '◆ 已收录' : priceHtml}</span>
-            <button class="hud-btn ${equipped ? 'active-toggle' : 'primary-btn'}">
-              ${equipped ? '已披挂' : owned ? '披挂甲胄' : '铸造解锁'}
+            <span class="reward-hint">${owned ? '已拥有' : priceHtml}</span>
+            <button type="button" class="lp-btn btn-compact ${
+              equipped ? 'btn-amber' : 'btn-crimson'
+            }">
+              ${equipped ? '使用中' : owned ? '穿戴' : '解锁'}
             </button>
           </div>
         `;
@@ -961,13 +1251,10 @@ class CommercialXiangqiProduct {
             this.sound.playCoinReward();
             this.diorama.setArmySkin(skin.id);
           } else {
-            alert(
-              '虎符铜钱或战功玉璧不足！可通过通关战役、破解残局、领取功勋或开启右上角「典藏全解锁体验」获取。'
-            );
+            this.showBossIntroToast('军械藏馆', '资材不足', '可闯关赢取铜钱玉璧，或开启右上角「全解锁」。');
             return;
           }
-          this.refreshGlobalEconomyBar();
-          this.refreshHubCards();
+          this.refreshCurrenciesAndBadges();
           this.renderArmoryContent();
         });
         container.appendChild(card);
@@ -978,8 +1265,8 @@ class CommercialXiangqiProduct {
         const equipped = this.progression.data.equippedVfxSkin === vfx.id;
         const priceHtml =
           vfx.costJade > 0
-            ? `${svgIco('jade')} ${vfx.costJade} 玉璧`
-            : `${svgIco('coin')} ${vfx.costCoins} 铜钱`;
+            ? `${relicImg('relic_jade')} ${vfx.costJade} 玉璧`
+            : `${relicImg('relic_coin')} ${vfx.costCoins} 铜钱`;
         const hexArc = `#${vfx.arcColor.toString(16).padStart(6, '0')}`;
         const hexEm = `#${vfx.emissiveColor.toString(16).padStart(6, '0')}`;
 
@@ -998,9 +1285,11 @@ class CommercialXiangqiProduct {
             <p>${vfx.desc}</p>
           </div>
           <div class="stage-card-foot">
-            <span class="reward-hint">${owned ? '◆ 已收录' : priceHtml}</span>
-            <button class="hud-btn ${equipped ? 'active-toggle' : 'primary-btn'}">
-              ${equipped ? '已装配' : owned ? '装配特效' : '铸造解锁'}
+            <span class="reward-hint">${owned ? '已拥有' : priceHtml}</span>
+            <button type="button" class="lp-btn btn-compact ${
+              equipped ? 'btn-amber' : 'btn-crimson'
+            }">
+              ${equipped ? '使用中' : owned ? '装配' : '解锁'}
             </button>
           </div>
         `;
@@ -1014,11 +1303,10 @@ class CommercialXiangqiProduct {
             this.sound.playCoinReward();
             this.diorama.setVfxSkin(vfx.id);
           } else {
-            alert('货币不足！可通过战役闯关、领取功勋或开启「典藏全解锁体验」获取。');
+            this.showBossIntroToast('军械藏馆', '资材不足', '可闯关赢取铜钱玉璧，或开启右上角「全解锁」。');
             return;
           }
-          this.refreshGlobalEconomyBar();
-          this.refreshHubCards();
+          this.refreshCurrenciesAndBadges();
           this.renderArmoryContent();
         });
         container.appendChild(card);
@@ -1027,32 +1315,40 @@ class CommercialXiangqiProduct {
       for (const mId of MAP_ORDER) {
         const cfg = MAP_THEMES[mId];
         const owned = this.progression.isMapUnlocked(mId);
-        const active = this.diorama.currentMap === mId;
+        const active = this.progression.data.selectedMap === mId;
 
         const card = document.createElement('div');
-        card.className = 'stage-card';
+        card.className = 'stage-card has-art';
         card.innerHTML = `
-          <div>
-            <div class="stage-card-top">
-              <span class="map-chip">${cfg.badge}</span>
-              <span class="reward-hint">${
-                owned ? '◆ 已解锁' : `${svgIco('coin')} ${cfg.unlockCostCoins}`
-              }</span>
+          <div class="stage-art-wrap">
+            <img src="${MAP_THUMB_URLS[mId]}" alt="${cfg.name}" width="560" height="315" class="stage-art-img" loading="lazy" />
+            <div class="stage-art-scrim">
+              <div class="stage-art-top">
+                <span class="art-glass-pill">${cfg.badge}</span>
+                <span class="art-glass-pill">${
+                  owned ? '已解锁' : `需 ${cfg.unlockCostCoins} 铜钱`
+                }</span>
+              </div>
+              <div class="stage-art-bottom">
+                <span class="art-boss-tag">${cfg.subtitle.split(' · ')[0]}</span>
+              </div>
             </div>
-            <h3>${cfg.name}</h3>
-            <p>${cfg.description}</p>
           </div>
-          <div class="stage-card-foot">
-            <span class="reward-hint">${cfg.subtitle.split(' · ')[0]}</span>
-            <button class="hud-btn ${active && owned ? 'active-toggle' : 'primary-btn'}">
-              ${
-                owned
-                  ? active
-                    ? '当前沙盘'
-                    : '设为驻地沙盘'
-                  : `${svgIco('coin')} ${cfg.unlockCostCoins} 解锁`
-              }
-            </button>
+          <div class="stage-card-body">
+            <div>
+              <h3>${cfg.name}</h3>
+              <p>${cfg.description}</p>
+            </div>
+            <div class="stage-card-foot">
+              <span class="reward-hint">${
+                owned ? '主城与演武沙盘' : `通关第 ${cfg.unlockCampaignStage} 章免费得`
+              }</span>
+              <button type="button" class="lp-btn btn-compact ${
+                active && owned ? 'btn-amber' : 'btn-crimson'
+              }">
+                ${owned ? (active ? '主城展示中' : '设为主城') : '解锁'}
+              </button>
+            </div>
           </div>
         `;
         card.querySelector('button')!.addEventListener('click', () => {
@@ -1066,14 +1362,14 @@ class CommercialXiangqiProduct {
             this.progression.data.selectedMap = mId;
             this.progression.save();
           } else {
-            alert(
-              `铜钱不足（需 ${cfg.unlockCostCoins} 铜钱）！推进楚汉战役第 ${cfg.unlockCampaignStage} 章可免费解锁该沙盘，也可开启右上角「典藏全解锁体验」。`
+            this.showBossIntroToast(
+              '军械藏馆',
+              '沙盘尚未解锁',
+              `需 ${cfg.unlockCostCoins} 铜钱，或通关战役第 ${cfg.unlockCampaignStage} 章免费解锁。`
             );
             return;
           }
-          this.refreshGlobalEconomyBar();
-          this.refreshHubCards();
-          this.populateBattleMapPills();
+          this.refreshCurrenciesAndBadges();
           this.renderArmoryContent();
         });
         container.appendChild(card);
@@ -1084,6 +1380,7 @@ class CommercialXiangqiProduct {
   private renderAchievementsModal(): void {
     const list = document.getElementById('achievements-list')!;
     list.innerHTML = '';
+    this.refreshCurrenciesAndBadges();
 
     for (const ach of ACHIEVEMENTS) {
       const claimed = Boolean(this.progression.data.claimedAchievements[ach.id]);
@@ -1094,18 +1391,18 @@ class CommercialXiangqiProduct {
       row.className = `ach-row ${claimable ? 'claimable' : ''}`;
       row.innerHTML = `
         <div class="ach-info">
-          <h4>${claimed ? '◆' : claimable ? '★' : '◇'} ${ach.title}</h4>
-          <p>${ach.desc} · 封赏：${svgIco('coin')} +${ach.rewardCoins} / ${svgIco('jade')} +${
+          <h4>${ach.title}</h4>
+          <p>${ach.desc} · 赏：${relicImg('relic_coin')} +${ach.rewardCoins} ${relicImg('relic_jade')} +${
         ach.rewardJade
       }</p>
         </div>
         <div>
           ${
             claimed
-              ? '<span class="reward-hint">◆ 已受封</span>'
+              ? '<span class="reward-hint">已领赏</span>'
               : claimable
-              ? '<button class="hud-btn primary-btn">受封领赏</button>'
-              : '<span class="reward-hint">征战中</span>'
+                ? '<button type="button" class="lp-btn btn-crimson btn-compact">领取</button>'
+                : '<span class="reward-hint">进行中</span>'
           }
         </div>
       `;
@@ -1113,7 +1410,7 @@ class CommercialXiangqiProduct {
         row.querySelector('button')!.addEventListener('click', () => {
           if (this.progression.claimAchievement(ach.id)) {
             this.sound.playCoinReward();
-            this.refreshGlobalEconomyBar();
+            this.refreshCurrenciesAndBadges();
             this.renderAchievementsModal();
           }
         });
@@ -1122,71 +1419,98 @@ class CommercialXiangqiProduct {
     }
   }
 
-  private populateBattleMapPills(): void {
-    const container = document.getElementById('battle-map-pills')!;
-    container.innerHTML = '';
-    for (const mId of MAP_ORDER) {
-      const unlocked = this.progression.isMapUnlocked(mId) || this.diorama.currentMap === mId;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.disabled = !unlocked;
-      btn.className = this.diorama.currentMap === mId ? 'active' : '';
-      btn.textContent = MAP_SHORT_NAMES[mId];
-      btn.title = unlocked
-        ? MAP_THEMES[mId].name
-        : `${MAP_THEMES[mId].name}（战役或军械库解锁）`;
-      btn.addEventListener('click', () => {
-        if (!unlocked) return;
-        this.sound.playUiClick();
-        this.diorama.applyMap(mId);
-        this.populateBattleMapPills();
-        this.refreshBattleHud();
-      });
-      container.appendChild(btn);
-    }
-  }
-
   private refreshBattleHud(): void {
     const turnBanner = document.getElementById('turn-banner')!;
-    const turnSealChar = document.getElementById('turn-seal-char')!;
+    const turnTokenImg = document.getElementById('turn-token-img') as HTMLImageElement;
     const turnText = document.getElementById('turn-text')!;
     const checkBadge = document.getElementById('check-badge')!;
 
     const isRed = this.game.turn === 'red';
-    turnBanner.className = `turn-banner ${isRed ? 'red-turn' : 'black-turn'}`;
-    turnSealChar.textContent = isRed ? '帥' : '將';
-    const aiTag = !this.isHumanTurn() ? ' · 军师推演中' : '';
-    turnText.textContent = `${isRed ? '汉红行棋' : '楚黑行棋'}${aiTag}`;
+    turnBanner.className = `lp-turn-plaque ${isRed ? 'red-turn' : 'black-turn'}`;
+    turnTokenImg.src = isRed
+      ? './art/relics/token_red.webp'
+      : './art/relics/token_black.webp';
+
+    if (this.sessionKind === 'online') {
+      const myTurn = this.game.turn === this.playerSide;
+      const statusSuffix = !this.online.connected
+        ? ' · 已断线'
+        : this.online.interrupted
+          ? ' · 重连中'
+          : myTurn
+            ? ' · 请我方落子'
+            : ' · 待对手落子';
+      turnText.textContent = `${isRed ? '红方' : '黑方'}${statusSuffix}`;
+      const mapTag = this.online.round ? MAP_SHORT_NAMES[this.online.round.mapId] : '云海';
+      document.getElementById('battle-stage-label')!.textContent =
+        `对战 ${this.online.opponentNick} · ${mapTag}`;
+
+      document
+        .getElementById('btn-online-reconnect')!
+        .classList.toggle('hidden', this.online.connected && !this.online.interrupted);
+
+      const askBar = document.getElementById('online-ask-bar')!;
+      const r = this.online.round;
+      const incomingAsk =
+        this.online.isAvailable && r?.asking && r.asking.by !== r.side ? r.asking : undefined;
+      if (incomingAsk && !this.isBusyAnimating) {
+        const askMsg =
+          incomingAsk.kind === 'undo'
+            ? `${this.online.opponentNick} 请求撤回 ${r!.undoCount(otherSide(r!.side))} 手棋`
+            : incomingAsk.kind === 'draw'
+              ? `${this.online.opponentNick} 提议本局握手言和`
+              : `${this.online.opponentNick} 邀你换边再战一局`;
+        document.getElementById('online-ask-text')!.textContent = askMsg;
+        askBar.classList.remove('hidden');
+
+        if (incomingAsk.kind === 'rematch') {
+          document.getElementById('btn-rematch')!.textContent = '同意换边再战';
+        }
+      } else {
+        askBar.classList.add('hidden');
+      }
+    } else {
+      document.getElementById('online-ask-bar')!.classList.add('hidden');
+      document.getElementById('btn-online-reconnect')!.classList.add('hidden');
+      const aiTag = !this.isHumanTurn() ? ' · 敌帅思考中' : '';
+      turnText.textContent = `${isRed ? '红方行棋' : '黑方行棋'}${aiTag}`;
+    }
+
     checkBadge.classList.toggle('hidden', !this.game.isCurrentTurnInCheck());
 
     const mTitle = document.getElementById('mission-title')!;
     const mDesc = document.getElementById('mission-desc')!;
     const plies = this.game.history.length;
+    const roundNum = Math.floor(plies / 2) + 1;
 
     if (this.sessionKind === 'campaign' && this.activeCampaign) {
       const st = this.activeCampaign;
-      mTitle.textContent = `三星军令 · 守将：${st.bossName}`;
+      mTitle.textContent = `三星目标 · 守将：${st.bossName}`;
       mDesc.innerHTML = `★ ${st.starDescriptions[0]}<br/>★ ${st.starDescriptions[1]}<br/>★ ${st.starDescriptions[2]}`;
     } else if (this.sessionKind === 'puzzle' && this.activePuzzle) {
       const pz = this.activePuzzle;
       const used = this.game.history.filter((h) => h.move.faction === 'red').length;
-      mTitle.textContent = `${pz.tacticTag} · 剩余步数：${Math.max(
-        0,
-        pz.maxPlayerMoves - used
-      )} 步`;
+      const rem = Math.max(0, pz.maxPlayerMoves - used);
+      mTitle.textContent = `${pz.tacticTag} · 剩余 ${rem} 步`;
       mDesc.textContent = pz.poemHint;
+      document.getElementById('battle-stage-label')!.textContent = `${pz.title} · 剩${rem}步`;
+    } else if (this.sessionKind === 'online') {
+      const mySideName = this.playerSide === 'red' ? '汉军执红（先行）' : '楚军执黑（后行）';
+      mTitle.textContent = `实时联机 · ${this.online.myNick} VS ${this.online.opponentNick}`;
+      mDesc.textContent = `${mySideName} · 通道：${this.online.transportBadgeText}`;
     } else if (this.sessionKind === 'ranked') {
       const rank = getRankByElo(this.progression.data.elo);
       mTitle.textContent = `当前军衔：${rank.current.title} (${this.progression.data.elo})`;
       mDesc.textContent = rank.next
-        ? `距晋升「${rank.next.title}」还需 ${rank.next.minElo - this.progression.data.elo} 战力积分`
-        : '已登顶楚汉至高霸主军衔！';
+        ? `距晋升「${rank.next.title}」还需 ${rank.next.minElo - this.progression.data.elo} 战力分`
+        : '已登顶至高霸主军衔！';
     } else {
-      mTitle.textContent = `全景沙盘：${MAP_THEMES[this.diorama.currentMap].name}`;
+      mTitle.textContent = `当前战场：${MAP_THEMES[this.diorama.currentMap].name}`;
       mDesc.textContent = MAP_THEMES[this.diorama.currentMap].subtitle;
     }
 
-    document.getElementById('move-counter')!.textContent = `第 ${Math.floor(plies / 2) + 1} 回合`;
+    document.getElementById('move-counter')!.textContent = `第 ${roundNum} 回合`;
+    document.getElementById('move-counter-badge')!.textContent = `${roundNum}`;
 
     const adv = evaluateStaticAdvantageRed(this.game.grid);
     const pctRed = Math.max(8, Math.min(92, 50 + adv / 32));
@@ -1213,14 +1537,14 @@ class CommercialXiangqiProduct {
     const histEl = document.getElementById('move-history')!;
     if (this.game.history.length === 0) {
       histEl.innerHTML =
-        '<div class="history-empty">点选己方兵种查看走位，隔子架炮可触发高抛火炮轰击与击飞演出。</div>';
+        '<div class="history-empty">点选棋子悬浮亮起立体落点；隔子架炮可触发高抛轰炮与物理击飞。</div>';
     } else {
       histEl.innerHTML = '';
       this.game.history.forEach((entry, idx) => {
         const row = document.createElement('div');
         row.className = `history-item ${entry.move.faction === 'red' ? 'red-move' : 'black-move'}`;
         const capHtml = entry.move.captured
-          ? `<span class="capture-tag">${entry.move.screenCoord ? '炮轰' : '斩将'} ${
+          ? `<span class="capture-tag">${entry.move.screenCoord ? '炮轰' : '斩'} ${
               PIECE_LABELS[entry.move.captured.faction][entry.move.captured.type]
             }</span>`
           : '';
@@ -1236,7 +1560,8 @@ class CommercialXiangqiProduct {
     const trisK = (this.diorama.currentTriangles / 1000).toFixed(1);
     document.getElementById(
       'perf-draws-val'
-    )!.textContent = `${this.diorama.currentDrawCalls} Calls · ${trisK}k 面`;
+    )!.textContent = `${this.diorama.currentDrawCalls} Calls · ${trisK}k`;
+    this.refreshPwaSettingsUi();
   }
 
   private spawnFloatingCallout(worldPos: THREE.Vector3, text: string): void {
@@ -1248,7 +1573,7 @@ class CommercialXiangqiProduct {
     el.style.left = `${screen.x}px`;
     el.style.top = `${screen.y}px`;
     layer.appendChild(el);
-    setTimeout(() => el.remove(), 1700);
+    setTimeout(() => el.remove(), 1850);
   }
 
   private closeAllModals(): void {
@@ -1257,6 +1582,9 @@ class CommercialXiangqiProduct {
       this.perfTimer = null;
     }
     for (const id of [
+      'pause-menu-modal',
+      'chronicle-modal',
+      'online-modal',
       'campaign-modal',
       'puzzle-modal',
       'skirmish-modal',
@@ -1276,21 +1604,46 @@ class CommercialXiangqiProduct {
     });
   }
 
+  private openUnitInspectorOverlay(): void {
+    this.closeAllModals();
+    document.getElementById('hub-screen')!.classList.add('hidden');
+    document.getElementById('battle-hud')!.classList.add('hidden');
+    this.diorama.configureTouchControls('hub_or_free');
+    document.getElementById('inspector-modal')!.classList.remove('hidden');
+    this.updateInspectorView();
+  }
+
   private updateInspectorView(): void {
     this.diorama.openUnitInspector(this.inspectorFaction, this.inspectorType);
     const lore = UNIT_LORE[this.inspectorType];
     const title = this.inspectorFaction === 'red' ? lore.titleRed : lore.titleBlack;
     const skinName = ARMY_SKINS[this.progression.data.equippedArmySkin].name.split(' · ')[0];
-    document.getElementById('inspector-title')!.textContent = `${title} · [${skinName}]`;
+    document.getElementById('inspector-title')!.textContent = `${title} · ${skinName}`;
     document.getElementById('inspector-desc')!.textContent = lore.desc;
+  }
+
+  private openSettingsModal(): void {
+    (document.getElementById('chk-bgm') as HTMLInputElement).checked =
+      this.progression.data.bgmEnabled;
+    (document.getElementById('chk-sfx') as HTMLInputElement).checked =
+      this.progression.data.sfxEnabled;
+    (document.getElementById('chk-hq') as HTMLInputElement).checked =
+      this.progression.data.highQualityPost;
+    (document.getElementById('chk-killcam') as HTMLInputElement).checked =
+      this.diorama.killCamEnabled;
+    this.refreshPerfTelemetry();
+    if (this.perfTimer !== null) clearInterval(this.perfTimer);
+    this.perfTimer = window.setInterval(() => this.refreshPerfTelemetry(), 600);
+    document.getElementById('settings-modal')!.classList.remove('hidden');
   }
 
   private bindUI(): void {
     document.getElementById('btn-home-hub')!.addEventListener('click', () => {
       this.sound.playUiClick();
-      this.enterTitleHub();
+      this.enterTitleHub(false);
     });
 
+    // 4 Hub 3D Plaques
     document.getElementById('card-campaign')!.addEventListener('click', () => {
       this.sound.unlockAndStartBgm();
       this.sound.playUiClick();
@@ -1308,22 +1661,30 @@ class CommercialXiangqiProduct {
     document.getElementById('card-skirmish')!.addEventListener('click', () => {
       this.sound.unlockAndStartBgm();
       this.sound.playUiClick();
-      this.skirmishSelectedMap = this.progression.data.selectedMap;
-      this.renderSkirmishMapList();
+      this.refreshCurrenciesAndBadges();
       document.getElementById('skirmish-modal')!.classList.remove('hidden');
     });
 
-    const openArmory = () => {
+    document.getElementById('card-online')!.addEventListener('click', () => {
+      this.sound.unlockAndStartBgm();
+      this.sound.playUiClick();
+      if (!this.pwa.isOnline) {
+        this.showBossIntroToast(
+          '离线畅玩模式',
+          '好友联机需连接网络',
+          '当前处于无网离线状态，战役、残局、演武点将台与同屏双人均可离线畅玩！'
+        );
+        return;
+      }
+      this.online.openModal();
+    });
+
+    // Top-Right 3D Medallions
+    document.getElementById('card-armory')!.addEventListener('click', () => {
       this.sound.unlockAndStartBgm();
       this.sound.playUiClick();
       this.renderArmoryContent();
       document.getElementById('armory-modal')!.classList.remove('hidden');
-    };
-    document.getElementById('card-armory')!.addEventListener('click', openArmory);
-    document.getElementById('btn-open-armory-top')!.addEventListener('click', openArmory);
-
-    document.getElementById('btn-hub-cannon-demo')!.addEventListener('click', () => {
-      this.triggerCannonShowcaseBattle();
     });
 
     document.getElementById('btn-open-ach')!.addEventListener('click', () => {
@@ -1334,20 +1695,145 @@ class CommercialXiangqiProduct {
 
     document.getElementById('btn-open-settings')!.addEventListener('click', () => {
       this.sound.playUiClick();
-      (document.getElementById('chk-bgm') as HTMLInputElement).checked =
-        this.progression.data.bgmEnabled;
-      (document.getElementById('chk-sfx') as HTMLInputElement).checked =
-        this.progression.data.sfxEnabled;
-      (document.getElementById('chk-hq') as HTMLInputElement).checked =
-        this.progression.data.highQualityPost;
-      (document.getElementById('chk-killcam') as HTMLInputElement).checked =
-        this.diorama.killCamEnabled;
-      this.refreshPerfTelemetry();
-      if (this.perfTimer !== null) clearInterval(this.perfTimer);
-      this.perfTimer = window.setInterval(() => this.refreshPerfTelemetry(), 600);
-      document.getElementById('settings-modal')!.classList.remove('hidden');
+      this.openSettingsModal();
     });
 
+    // In-Battle Single 3D Commander Seal Menu & Pause Commands
+    document.getElementById('btn-battle-menu')!.addEventListener('click', () => {
+      this.sound.playUiClick();
+      document.getElementById('pause-menu-modal')!.classList.remove('hidden');
+    });
+
+    document.getElementById('btn-pause-resume')!.addEventListener('click', () => {
+      this.sound.playUiClick();
+      document.getElementById('pause-menu-modal')!.classList.add('hidden');
+    });
+
+    document.getElementById('btn-pause-restart')!.addEventListener('click', () => {
+      this.sound.playUiClick();
+      this.restartOfflineOrProposeOnlineDraw();
+    });
+
+    document.getElementById('btn-pause-secondary')!.addEventListener('click', () => {
+      this.sound.playUiClick();
+      document.getElementById('pause-menu-modal')!.classList.add('hidden');
+      if (this.sessionKind === 'online') {
+        if (!this.online.connected) {
+          this.online.openModal();
+          return;
+        }
+        this.online.resignMatch();
+      } else {
+        this.openUnitInspectorOverlay();
+      }
+    });
+
+    document.getElementById('btn-open-chronicle')!.addEventListener('click', () => {
+      this.sound.playUiClick();
+      document.getElementById('pause-menu-modal')!.classList.add('hidden');
+      this.refreshBattleHud();
+      document.getElementById('chronicle-modal')!.classList.remove('hidden');
+    });
+
+    document.getElementById('btn-pause-settings')!.addEventListener('click', () => {
+      this.sound.playUiClick();
+      document.getElementById('pause-menu-modal')!.classList.add('hidden');
+      this.openSettingsModal();
+    });
+
+    document.getElementById('btn-online-reconnect')!.addEventListener('click', () => {
+      this.sound.playUiClick();
+      if (this.online.interrupted) {
+        this.online.link?.fail('已主动断开原波动连接，可生成残局续战码邀好友继续。');
+      }
+      this.online.openModal();
+    });
+
+    // Populate Tactical Emote Popover (opens upward from bottom-right #btn-hint in online mode!)
+    const emotePop = document.getElementById('online-emote-popover')!;
+    TACTICAL_EMOTES.forEach((phrase, idx) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'emote-item-btn';
+      b.textContent = phrase;
+      b.addEventListener('click', () => {
+        emotePop.classList.add('hidden');
+        this.online.sendEmote(idx);
+      });
+      emotePop.appendChild(b);
+    });
+
+    // Bottom-Right 3D Corner Orbs
+    document.getElementById('btn-undo')!.addEventListener('click', () => {
+      this.sound.playUiClick();
+      this.handleUndo();
+    });
+
+    document.getElementById('btn-hint')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.sound.playUiClick();
+      if (this.sessionKind === 'online') {
+        emotePop.classList.toggle('hidden');
+      } else {
+        this.requestOfflineHint();
+      }
+    });
+
+    document.addEventListener('click', () => {
+      emotePop.classList.add('hidden');
+    });
+
+    document.getElementById('btn-cycle-cam')!.addEventListener('click', () => {
+      this.sound.playUiClick();
+      this.cycleBattleCameraMode();
+    });
+
+    // 3D Commander Duel Stage (#skirmish-modal)
+    document
+      .querySelectorAll<HTMLButtonElement>('#commander-stage-grid .lp-commander-card')
+      .forEach((card) => {
+        card.addEventListener('click', () => {
+          this.sound.playUiClick();
+          document
+            .querySelectorAll('#commander-stage-grid .lp-commander-card')
+            .forEach((c) => c.classList.remove('active'));
+          card.classList.add('active');
+          this.skirmishDiff = Number(card.dataset.val) as 1 | 2 | 3;
+        });
+      });
+
+    document
+      .querySelectorAll<HTMLButtonElement>('#skirmish-side-group .lp-token-choice')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.sound.playUiClick();
+          document
+            .querySelectorAll('#skirmish-side-group .lp-token-choice')
+            .forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          this.skirmishSide = btn.dataset.val as Faction;
+        });
+      });
+
+    document.getElementById('btn-start-skirmish')!.addEventListener('click', () => {
+      this.sound.playUiClick();
+      this.startCommanderDuel('ranked', this.skirmishSide, this.skirmishDiff);
+    });
+
+    document.getElementById('btn-start-local-pvp')!.addEventListener('click', () => {
+      this.sound.playUiClick();
+      this.startCommanderDuel('pvp', 'red', this.skirmishDiff);
+    });
+
+    // PWA Install Button inside Settings
+    document.getElementById('btn-install-pwa')!.addEventListener('click', () => {
+      this.sound.playUiClick();
+      void this.pwa.triggerInstall((msg) => {
+        this.showBossIntroToast('离线应用 (PWA)', '添加到主屏畅玩', msg);
+      });
+    });
+
+    // Modal Dismissals
     document.querySelectorAll<HTMLButtonElement>('.modal-close').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.sound.playUiClick();
@@ -1356,67 +1842,30 @@ class CommercialXiangqiProduct {
           clearInterval(this.perfTimer);
           this.perfTimer = null;
         }
+        if (targetId === 'online-modal' && !this.online.connected) {
+          this.online.setupLobbyView(true);
+        }
         document.getElementById(targetId)!.classList.add('hidden');
       });
     });
 
-    // Game-Style Skirmish Segmented Plaque Selectors
-    document
-      .querySelectorAll<HTMLButtonElement>('#skirmish-type-group .choice-plaque')
-      .forEach((btn) => {
-        btn.addEventListener('click', () => {
+    document.querySelectorAll<HTMLElement>('.modal-backdrop').forEach((bd) => {
+      bd.addEventListener('click', (e) => {
+        if (e.target === bd && bd.id !== 'gameover-modal') {
           this.sound.playUiClick();
-          document
-            .querySelectorAll('#skirmish-type-group .choice-plaque')
-            .forEach((b) => b.classList.remove('active'));
-          btn.classList.add('active');
-          this.skirmishType = btn.dataset.val as 'ranked' | 'pve' | 'pvp' | 'ava';
-          document
-            .getElementById('skirmish-side-row')!
-            .classList.toggle('hidden', this.skirmishType === 'pvp' || this.skirmishType === 'ava');
-          document
-            .getElementById('skirmish-diff-row')!
-            .classList.toggle('hidden', this.skirmishType === 'pvp');
-        });
+          if (bd.id === 'settings-modal' && this.perfTimer !== null) {
+            clearInterval(this.perfTimer);
+            this.perfTimer = null;
+          }
+          if (bd.id === 'online-modal' && !this.online.connected) {
+            this.online.setupLobbyView(true);
+          }
+          bd.classList.add('hidden');
+        }
       });
-
-    document
-      .querySelectorAll<HTMLButtonElement>('#skirmish-side-group .choice-plaque')
-      .forEach((btn) => {
-        btn.addEventListener('click', () => {
-          this.sound.playUiClick();
-          document
-            .querySelectorAll('#skirmish-side-group .choice-plaque')
-            .forEach((b) => b.classList.remove('active'));
-          btn.classList.add('active');
-          this.skirmishSide = btn.dataset.val as Faction;
-        });
-      });
-
-    document
-      .querySelectorAll<HTMLButtonElement>('#skirmish-diff-group .choice-plaque')
-      .forEach((btn) => {
-        btn.addEventListener('click', () => {
-          this.sound.playUiClick();
-          document
-            .querySelectorAll('#skirmish-diff-group .choice-plaque')
-            .forEach((b) => b.classList.remove('active'));
-          btn.classList.add('active');
-          this.skirmishDiff = Number(btn.dataset.val) as 1 | 2 | 3;
-        });
-      });
-
-    document.getElementById('btn-start-skirmish')!.addEventListener('click', () => {
-      this.sound.playUiClick();
-      this.startSkirmishMatch(
-        this.skirmishType,
-        this.skirmishSide,
-        this.skirmishDiff,
-        this.skirmishSelectedMap
-      );
     });
 
-    // Armory Tabs & VIP Full-Unlock Showcase Switch
+    // Armory Tabs & VIP Toggle
     document.querySelectorAll<HTMLButtonElement>('.armory-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
         this.sound.playUiClick();
@@ -1432,41 +1881,30 @@ class CommercialXiangqiProduct {
       this.progression.data.vipAllUnlocked = checked;
       this.progression.save();
       this.sound.playCoinReward();
-      this.populateBattleMapPills();
       this.renderArmoryContent();
       this.refreshHubCards();
     });
 
     document.querySelectorAll<HTMLButtonElement>('.cam-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
+        this.sound.playUiClick();
         const preset = btn.dataset.cam as CameraPreset;
         this.syncCamButtons(preset);
+        this.battleViewMode = preset === 'diorama' ? 'diorama' : 'front';
+        this.diorama.configureTouchControls('battle_locked');
         this.diorama.setCameraPreset(preset);
+        this.updateBattleCamModeLabel();
       });
     });
-
-    document
-      .getElementById('btn-restart-battle')!
-      .addEventListener('click', () => this.restartCurrentBattle());
-    document.getElementById('btn-undo')!.addEventListener('click', () => this.handleUndo());
-    document.getElementById('btn-hint')!.addEventListener('click', () => this.requestHint());
 
     const btnKillCam = document.getElementById('btn-killcam')!;
     const killCamLabel = document.getElementById('killcam-label')!;
     btnKillCam.addEventListener('click', () => {
       this.diorama.killCamEnabled = !this.diorama.killCamEnabled;
       killCamLabel.textContent = this.diorama.killCamEnabled ? '特写: 开' : '特写: 关';
-      btnKillCam.classList.toggle('active-toggle', this.diorama.killCamEnabled);
+      btnKillCam.classList.toggle('btn-amber', this.diorama.killCamEnabled);
     });
 
-    const btnCollapse = document.getElementById('btn-collapse-left')!;
-    const leftBody = document.getElementById('left-panel-body')!;
-    btnCollapse.addEventListener('click', () => {
-      const hidden = leftBody.classList.toggle('hidden');
-      btnCollapse.textContent = hidden ? '▸' : '▾';
-    });
-
-    // Settings Custom Game Toggle Switches
     document.getElementById('chk-bgm')!.addEventListener('change', (e) => {
       const on = (e.target as HTMLInputElement).checked;
       this.progression.data.bgmEnabled = on;
@@ -1492,7 +1930,7 @@ class CommercialXiangqiProduct {
       const on = (e.target as HTMLInputElement).checked;
       this.diorama.killCamEnabled = on;
       killCamLabel.textContent = on ? '特写: 开' : '特写: 关';
-      btnKillCam.classList.toggle('active-toggle', on);
+      btnKillCam.classList.toggle('btn-amber', on);
     });
 
     document.getElementById('btn-reset-save')!.addEventListener('click', () => {
@@ -1500,34 +1938,41 @@ class CommercialXiangqiProduct {
       this.diorama.setArmySkin(this.progression.data.equippedArmySkin);
       this.diorama.setVfxSkin(this.progression.data.equippedVfxSkin);
       this.diorama.applyMap(this.progression.data.selectedMap);
-      this.enterTitleHub();
+      this.enterTitleHub(false);
     });
 
     document.getElementById('btn-rematch')!.addEventListener('click', () => {
-      this.restartCurrentBattle();
-    });
-    document.getElementById('btn-settlement-hub')!.addEventListener('click', () => {
-      this.enterTitleHub();
+      this.sound.playUiClick();
+      if (this.sessionKind === 'online') {
+        this.handleOnlineRematchClick();
+      } else {
+        this.restartOfflineOrProposeOnlineDraw();
+      }
     });
 
-    // 360° Unit Inspector
-    const inspModal = document.getElementById('inspector-modal')!;
+    document.getElementById('btn-settlement-hub')!.addEventListener('click', () => {
+      this.sound.playUiClick();
+      this.enterTitleHub(false);
+    });
+
+    // 360° Unit Inspector (accessible from Armory & Battle Menu)
     document.getElementById('btn-inspector')!.addEventListener('click', () => {
       this.sound.playUiClick();
-      document.getElementById('hub-screen')!.classList.add('hidden');
-      document.getElementById('battle-hud')!.classList.add('hidden');
-      inspModal.classList.remove('hidden');
-      this.updateInspectorView();
+      this.openUnitInspectorOverlay();
     });
 
     document.getElementById('btn-close-inspector')!.addEventListener('click', () => {
       this.sound.playUiClick();
-      inspModal.classList.add('hidden');
+      document.getElementById('inspector-modal')!.classList.add('hidden');
       this.diorama.closeUnitInspector();
       if (this.sessionKind === 'hub') {
         document.getElementById('hub-screen')!.classList.remove('hidden');
+        this.diorama.configureTouchControls('hub_or_free');
       } else {
         document.getElementById('battle-hud')!.classList.remove('hidden');
+        this.diorama.configureTouchControls(
+          this.battleViewMode === 'free' ? 'hub_or_free' : 'battle_locked'
+        );
       }
     });
 

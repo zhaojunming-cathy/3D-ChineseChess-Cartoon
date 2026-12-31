@@ -6,43 +6,45 @@ interface CloudNode {
   group: THREE.Group;
   radius: number;
   angle: number;
-  y: number;
+  baseY: number;
   angSpeed: number;
+  bobPhase: number;
+}
+
+interface FloatingCompanionIslet {
+  node: THREE.Object3D;
+  baseY: number;
+  phase: number;
 }
 
 /**
- * Builds and animates the Cohesive 4-Layer 3D Low-Poly Diorama World:
- *   1. Dynamic 3D Sky Dome Shader + Faceted Celestial Sun/Moon + Starfield
- *   2. 5 Bespoke 360° 3D Low-Poly Panorama Worlds (from world_panoramas.glb) matching each War Theater Board
- *   3. Soft Sea-of-Clouds Mist Cushion Veil & Outer Horizon Clouds (unifying foreground mesa & sunken valley)
- *   4. Map-Specific 3D Architectural Landmarks placed cleanly on the primary battle mesa perimeter
+ * AAA Cloud-Sea Floating Sky Diorama Environment (Inspired by Bad North & Style B Concept Art):
+ *   1. Studio Radial-Halo Atmospheric Sky Dome + Celestial Sun/Moon + Single-Draw-Call Starfield
+ *   2. 15 High-Craft Miniature Companion Sky Islets (3 per map, full BVHTree AO + Cavity, independent gentle bobbing)
+ *   3. Multi-Layered Sculptural Low-Poly Cloud-Sea Cushions drifting beneath & around the floating islands
+ *   4. Main Mesa Perimeter 3D Architectural Landmarks
  */
 export class WorldEnvironment {
   public readonly root = new THREE.Group();
   public readonly panoramasGroup = new THREE.Group();
+  public readonly cloudsGroup = new THREE.Group();
   public readonly landmarksGroup = new THREE.Group();
 
   private skyUniforms = {
-    uZenith: { value: new THREE.Color('#182c3b') },
-    uHorizon: { value: new THREE.Color('#3c5a6e') },
-    uBottom: { value: new THREE.Color('#233542') },
+    uZenith: { value: new THREE.Color('#182a38') },
+    uHorizon: { value: new THREE.Color('#3d5e73') },
+    uBottom: { value: new THREE.Color('#213645') },
   };
   private celestialMesh!: THREE.Mesh;
   private celestialMat!: THREE.MeshStandardMaterial;
   private starGroup = new THREE.Group();
 
   private clouds: CloudNode[] = [];
-  private cloudMat!: THREE.MeshStandardMaterial;
-  private mistVeilMat!: THREE.MeshBasicMaterial;
-  private mistVeilGroup = new THREE.Group();
+  private cloudSeaMat!: THREE.MeshStandardMaterial;
+  private horizonCloudMat!: THREE.MeshStandardMaterial;
 
   private panoramaWorlds = new Map<MapId, THREE.Object3D>();
-  private impInnerStarRing: THREE.Object3D | null = null;
-  private impOuterStarRing: THREE.Object3D | null = null;
-  private impSkyLanterns: THREE.Object3D | null = null;
-  private impLanternBaseY = 0;
-  private sprBoatsMesh: THREE.Object3D | null = null;
-  private sprBoatsBaseY = 0;
+  private companionIslets: FloatingCompanionIslet[] = [];
   private volLavaMats: THREE.MeshStandardMaterial[] = [];
 
   private mapLandmarkGroups = new Map<MapId, THREE.Group>();
@@ -51,13 +53,13 @@ export class WorldEnvironment {
 
   constructor() {
     this.buildSkyDomeAndStars();
-    this.buildSeaOfCloudsAndMistVeil();
+    this.buildSculpturalCloudSea();
     this.buildAllMapSpecificLandmarks();
-    this.root.add(this.panoramasGroup, this.mistVeilGroup, this.landmarksGroup);
+    this.root.add(this.panoramasGroup, this.cloudsGroup, this.landmarksGroup);
   }
 
   private buildSkyDomeAndStars(): void {
-    const domeGeo = new THREE.SphereGeometry(88, 24, 16);
+    const domeGeo = new THREE.SphereGeometry(92, 28, 18);
     const domeMat = new THREE.ShaderMaterial({
       uniforms: this.skyUniforms,
       side: THREE.BackSide,
@@ -81,10 +83,14 @@ export class WorldEnvironment {
           float h = d.y;
           vec3 col;
           if (h >= 0.0) {
-            col = mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.60));
+            col = mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.56));
           } else {
-            col = mix(uHorizon, uBottom, pow(clamp(-h * 2.2, 0.0, 1.0), 0.72));
+            col = mix(uHorizon, uBottom, pow(clamp(-h * 1.85, 0.0, 1.0), 0.68));
           }
+          // Subtle warm studio radial key-light glow toward upper-NW sun sector
+          vec3 sunDir = normalize(vec3(-0.45, 0.35, -0.75));
+          float halo = pow(max(0.0, dot(d, sunDir)), 4.0) * 0.14;
+          col += uHorizon * halo;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -93,26 +99,24 @@ export class WorldEnvironment {
     dome.renderOrder = -20;
     this.root.add(dome);
 
-    // Low-poly Celestial Sun / Full Moon in the upper distant horizon
-    const celGeo = new THREE.IcosahedronGeometry(3.2, 1);
+    const celGeo = new THREE.IcosahedronGeometry(2.9, 1);
     this.celestialMat = new THREE.MeshStandardMaterial({
       color: 0xffe09e,
       emissive: 0xffcc70,
-      emissiveIntensity: 1.4,
+      emissiveIntensity: 1.35,
       roughness: 0.4,
       flatShading: true,
       fog: false,
     });
     this.celestialMesh = new THREE.Mesh(celGeo, this.celestialMat);
-    this.celestialMesh.position.set(-28, 22, -42);
+    this.celestialMesh.position.set(-25, 21, -44);
     this.root.add(this.celestialMesh);
 
-    // Merged Single-Draw-Call Starfield for Night & Volcanic maps (1 draw call instead of 160!)
     const starPositions: number[] = [];
-    for (let i = 0; i < 220; i++) {
+    for (let i = 0; i < 200; i++) {
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.random() * Math.PI * 0.44 + 0.05;
-      const r = 74;
+      const r = 76;
       starPositions.push(
         r * Math.cos(phi) * Math.cos(theta),
         r * Math.sin(phi),
@@ -123,20 +127,19 @@ export class WorldEnvironment {
     starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
     const starMat = new THREE.PointsMaterial({
       color: 0xfff4d2,
-      size: 0.55,
+      size: 0.52,
       sizeAttenuation: true,
       fog: false,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.85,
     });
-    const stars = new THREE.Points(starGeo, starMat);
-    this.starGroup.add(stars);
+    this.starGroup.add(new THREE.Points(starGeo, starMat));
     this.root.add(this.starGroup);
   }
 
   /**
-   * Ingests the Draco-compressed `world_panoramas.glb` containing 5 bespoke 360° Low-Poly 3D Diorama Worlds,
-   * applying the exact same Stylized Cavity+AO shader language as the main board for seamless artistic unity.
+   * Ingests `world_panoramas.glb` containing 15 bespoke high-craft companion floating sky islets,
+   * applying identical Cavity+AO shading to match the main board 1:1.
    */
   public ingestPanoramasGltf(gltfRoot: THREE.Group): void {
     const sharedMatMap = new Map<string, THREE.MeshStandardMaterial>();
@@ -146,27 +149,24 @@ export class WorldEnvironment {
       if (!node) continue;
 
       node.traverse((obj) => {
-        if (obj.name === 'PanoImp_StarRing_Inner') this.impInnerStarRing = obj;
-        if (obj.name === 'PanoImp_StarRing_Outer') this.impOuterStarRing = obj;
-        if (obj.name === 'PanoImp_SkyLanterns') {
-          this.impSkyLanterns = obj;
-          this.impLanternBaseY = obj.position.y;
-        }
-        if (obj.name === 'PanoSpr_BoatsMesh') {
-          this.sprBoatsMesh = obj;
-          this.sprBoatsBaseY = obj.position.y;
+        if (obj.name.startsWith(`Islet_${mapId}_`)) {
+          this.companionIslets.push({
+            node: obj,
+            baseY: obj.position.y,
+            phase: this.companionIslets.length * 1.45,
+          });
         }
         if (
           obj.name.includes('BeaconFlames') ||
-          obj.name.includes('BastionFires')
+          obj.name.includes('BastionFires') ||
+          obj.name.includes('SkyLanterns')
         ) {
           this.animatedFlames.push(obj);
         }
 
         if (obj instanceof THREE.Mesh) {
-          // Background panorama world sits outside main board shadow frustum — skip shadow casting for max FPS!
           obj.castShadow = false;
-          obj.receiveShadow = false;
+          obj.receiveShadow = true;
 
           const orig = obj.material as THREE.MeshStandardMaterial;
           const mName = orig?.name || obj.name;
@@ -178,34 +178,31 @@ export class WorldEnvironment {
           let mat = sharedMatMap.get(mName);
           if (!mat) {
             if (isEmissive) {
-              const isGoldRing = mName.includes('GoldRing');
               mat = new THREE.MeshStandardMaterial({
                 color: orig.color.clone(),
                 emissive: orig.emissive.clone(),
-                emissiveIntensity: isGoldRing ? 0.55 : mName.includes('LavaSea') ? 3.2 : 2.9,
-                roughness: orig.roughness ?? 0.35,
+                emissiveIntensity: mName.includes('Lava') ? 2.6 : 2.9,
+                roughness: orig.roughness ?? 0.32,
                 metalness: orig.metalness ?? 0.0,
                 flatShading: true,
               });
-              if (mName.includes('LavaSea') || mName.includes('MagmaCrystal')) {
+              if (mName.includes('Lava') || mName.includes('MagmaCrystal')) {
                 this.volLavaMats.push(mat);
               }
             } else {
-              const isWater =
+              const isWaterOrIce =
+                mName.includes('Water') ||
                 mName.includes('Lake') ||
-                mName.includes('River') ||
-                mName.includes('FrozenSea') ||
-                mName.includes('StarPool');
+                mName.includes('IceCrystal');
               mat = new THREE.MeshStandardMaterial({
-                color: orig ? orig.color.clone() : new THREE.Color(0x778899),
-                roughness: isWater ? 0.22 : orig?.roughness ?? 0.91,
-                metalness: isWater ? 0.14 : orig?.metalness ?? 0.02,
+                color: orig ? orig.color.clone() : new THREE.Color(0x8899aa),
+                roughness: isWaterOrIce ? 0.20 : orig?.roughness ?? 0.90,
+                metalness: isWaterOrIce ? 0.12 : orig?.metalness ?? 0.02,
               });
-              // Slightly softer cavity highlights (0.19 vs 0.26) give natural aerial perspective depth!
               applyStylizedCavityShader(mat, {
-                aoStrength: 0.40,
-                cavityStrength: 0.19,
-                gradStrength: 0.15,
+                aoStrength: 0.46,
+                cavityStrength: 0.24,
+                gradStrength: 0.16,
                 hasVertexChannels: Boolean(obj.geometry.attributes.color),
               });
             }
@@ -222,100 +219,118 @@ export class WorldEnvironment {
   }
 
   /**
-   * Builds a soft, faceted Sea-of-Clouds Mist Cushion below the floating mesa (Y = -5.45..-6.25)
-   * plus outer horizon clouds so the floating board sits naturally in a 3D atmospheric basin.
+   * Builds multi-layered sculptural low-poly Cloud-Sea banks drifting beneath the floating mesa
+   * and framing the outer sky horizon (soft, dimensional faceted pillows — never blocking the board).
    */
-  private buildSeaOfCloudsAndMistVeil(): void {
-    this.cloudMat = new THREE.MeshStandardMaterial({
-      color: 0xd8cbb8,
-      roughness: 0.95,
+  private buildSculpturalCloudSea(): void {
+    this.cloudSeaMat = new THREE.MeshStandardMaterial({
+      color: 0xe6ddd0,
+      roughness: 0.94,
+      metalness: 0.0,
       flatShading: true,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.62,
       depthWrite: false,
     });
 
-    // Soft radial atmospheric mist veil ring at Y = -5.65 cushioning the floating cliff root above the valley
-    const veilGeo = new THREE.RingGeometry(5.2, 23.5, 28, 3);
-    veilGeo.rotateX(-Math.PI * 0.5);
-    // Add vertex alpha fading to 0 at inner & outer rims so there is NEVER a hard ring edge!
-    const pos = veilGeo.attributes.position;
-    const cols = new Float32Array(pos.count * 4);
-    for (let i = 0; i < pos.count; i++) {
-      const r = Math.hypot(pos.getX(i), pos.getZ(i));
-      const innerFade = THREE.MathUtils.smoothstep(r, 5.2, 9.2);
-      const outerFade = 1.0 - THREE.MathUtils.smoothstep(r, 15.0, 23.5);
-      const alpha = innerFade * outerFade;
-      cols[i * 4 + 0] = 1;
-      cols[i * 4 + 1] = 1;
-      cols[i * 4 + 2] = 1;
-      cols[i * 4 + 3] = alpha;
-    }
-    veilGeo.setAttribute('color', new THREE.BufferAttribute(cols, 4));
-    this.mistVeilMat = new THREE.MeshBasicMaterial({
-      color: 0x3b586b,
-      vertexColors: true,
+    this.horizonCloudMat = new THREE.MeshStandardMaterial({
+      color: 0xe6ddd0,
+      roughness: 0.95,
+      metalness: 0.0,
+      flatShading: true,
       transparent: true,
-      opacity: 0.32,
+      opacity: 0.44,
       depthWrite: false,
-      side: THREE.DoubleSide,
-      fog: true,
     });
-    const veilMesh = new THREE.Mesh(veilGeo, this.mistVeilMat);
-    veilMesh.position.y = -5.65;
-    this.mistVeilGroup.add(veilMesh);
 
-    const puffGeo = new THREE.IcosahedronGeometry(1.0, 0);
-    // Outer sky clouds + sunken canyon cloud banks (strictly outside/below board line-of-sight)
-    const cloudSpecs = [
-      { radius: 31, angle: 0.4, y: 5.2, sc: 1.9 },
-      { radius: 35, angle: 1.45, y: 6.8, sc: 2.2 },
-      { radius: 30, angle: 2.5, y: 4.6, sc: 1.7 },
-      { radius: 34, angle: 3.6, y: 6.1, sc: 2.0 },
-      { radius: 36, angle: 4.7, y: 7.4, sc: 2.3 },
-      { radius: 30, angle: 5.6, y: 4.9, sc: 1.8 },
-      // Canyon mist puffs drifting gently below the floating island (Y = -5.3 .. -5.9, R = 8.5 .. 13.5)
-      { radius: 9.2, angle: 0.7, y: -5.35, sc: 1.25 },
-      { radius: 11.4, angle: 2.0, y: -5.65, sc: 1.4 },
-      { radius: 9.8, angle: 3.3, y: -5.45, sc: 1.3 },
-      { radius: 12.0, angle: 4.6, y: -5.7, sc: 1.45 },
-      { radius: 10.2, angle: 5.8, y: -5.5, sc: 1.25 },
-    ];
+    const lobeGeo = new THREE.IcosahedronGeometry(1.0, 1);
+    // Flatten bottom half of lobeGeo slightly so clouds look like classic sculpted diorama cloud pillows!
+    const pos = lobeGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      pos.setY(i, y < 0 ? y * 0.42 : y * 0.72);
+    }
+    lobeGeo.computeVertexNormals();
 
-    cloudSpecs.forEach(({ radius, angle, y, sc }, idx) => {
+    const makeCloudBank = (mat: THREE.Material, scale: number): THREE.Group => {
       const cg = new THREE.Group();
-      const puffs = [
-        [0, 0, 0, 1.25, 0.46, 0.85],
-        [-0.95, -0.1, 0.1, 0.85, 0.36, 0.7],
-        [0.98, -0.08, -0.1, 0.9, 0.38, 0.72],
+      const lobes = [
+        [0, 0, 0, 1.45, 0.85, 1.1],
+        [-1.15, -0.1, 0.18, 1.05, 0.68, 0.88],
+        [1.18, -0.08, -0.14, 1.1, 0.72, 0.9],
+        [-0.45, 0.18, -0.52, 0.85, 0.62, 0.78],
+        [0.52, 0.14, 0.48, 0.82, 0.58, 0.76],
       ];
-      for (const [px, py, pz, sx, sy, sz] of puffs) {
-        const m = new THREE.Mesh(puffGeo, this.cloudMat);
+      for (const [px, py, pz, sx, sy, sz] of lobes) {
+        const m = new THREE.Mesh(lobeGeo, mat);
         m.position.set(px, py, pz);
         m.scale.set(sx, sy, sz);
         cg.add(m);
       }
-      cg.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
-      cg.rotation.y = -angle;
-      cg.scale.setScalar(sc);
-      this.root.add(cg);
+      cg.scale.setScalar(scale);
+      return cg;
+    };
 
+    // Layer 1: Under-Island Cloud-Sea Cushion (Y = -5.6 .. -7.5, R = 4.2 .. 16.5)
+    const underSpecs = [
+      { radius: 4.8, angle: 0.5, y: -6.1, sc: 1.55 },
+      { radius: 6.4, angle: 1.8, y: -5.85, sc: 1.75 },
+      { radius: 5.6, angle: 3.1, y: -6.25, sc: 1.65 },
+      { radius: 6.8, angle: 4.4, y: -5.9, sc: 1.8 },
+      { radius: 5.4, angle: 5.6, y: -6.15, sc: 1.6 },
+      { radius: 11.2, angle: 0.25, y: -5.4, sc: 2.1 },
+      { radius: 12.6, angle: 1.15, y: -5.7, sc: 2.25 },
+      { radius: 11.8, angle: 2.25, y: -5.5, sc: 2.0 },
+      { radius: 13.2, angle: 3.4, y: -5.8, sc: 2.3 },
+      { radius: 12.0, angle: 4.55, y: -5.55, sc: 2.1 },
+      { radius: 13.0, angle: 5.45, y: -5.75, sc: 2.2 },
+    ];
+
+    underSpecs.forEach(({ radius, angle, y, sc }, idx) => {
+      const cg = makeCloudBank(this.cloudSeaMat, sc);
+      cg.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+      cg.rotation.y = -angle + 0.4;
+      this.cloudsGroup.add(cg);
       this.clouds.push({
         group: cg,
         radius,
         angle,
-        y,
-        angSpeed: (y < 0 ? 0.022 : 0.012) + (idx % 3) * 0.004,
+        baseY: y,
+        angSpeed: 0.018 + (idx % 3) * 0.005,
+        bobPhase: idx * 1.1,
+      });
+    });
+
+    // Layer 2: Distant Horizon Sky Clouds (R = 23 .. 32, Y = -1.8 .. +4.2)
+    const horizonSpecs = [
+      { radius: 24, angle: 0.65, y: 1.2, sc: 2.2 },
+      { radius: 28, angle: 1.75, y: 3.1, sc: 2.5 },
+      { radius: 25, angle: 2.85, y: -0.6, sc: 2.1 },
+      { radius: 29, angle: 3.95, y: 2.6, sc: 2.4 },
+      { radius: 26, angle: 5.05, y: 0.8, sc: 2.2 },
+      { radius: 30, angle: 5.95, y: 3.6, sc: 2.6 },
+    ];
+
+    horizonSpecs.forEach(({ radius, angle, y, sc }, idx) => {
+      const cg = makeCloudBank(this.horizonCloudMat, sc);
+      cg.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+      cg.rotation.y = -angle;
+      this.cloudsGroup.add(cg);
+      this.clouds.push({
+        group: cg,
+        radius,
+        angle,
+        baseY: y,
+        angSpeed: 0.010 + (idx % 3) * 0.004,
+        bobPhase: idx * 1.7 + 0.5,
       });
     });
   }
 
   /**
    * Builds bespoke 3D Low-Poly Architectural Landmarks on the main mesa perimeter for Maps 2, 3, 4, and 5!
-   * (Strictly placed outside |X|<=4.35, |Z|<=5.0 so they frame the board cinematically without blocking any square!)
    */
   private buildAllMapSpecificLandmarks(): void {
-    // --- MAP 2: SPRING VALLEY — Han Flying-Eave Stone Que Gate (汉阙石门坊) & Waterside Pavilion (临水古凉亭) ---
     const springGrp = new THREE.Group();
     const stoneJadeMat = applyStylizedCavityShader(
       new THREE.MeshStandardMaterial({ color: 0xd8d3c5, roughness: 0.86 }),
@@ -400,7 +415,6 @@ export class WorldEnvironment {
     springGrp.add(buildPavilion(4.68, 1.48));
     this.registerMapLandmark('spring_valley', springGrp, []);
 
-    // --- MAP 3: WINTER FORTRESS — Stone Beacon Bastions (烽火敌楼), Barricades (拒马) & Floating Ice ---
     const winterGrp = new THREE.Group();
     const winterLights: THREE.PointLight[] = [];
     const fortStoneMat = applyStylizedCavityShader(
@@ -492,7 +506,6 @@ export class WorldEnvironment {
     }
     this.registerMapLandmark('winter_fortress', winterGrp, winterLights);
 
-    // --- MAP 4: VOLCANIC CITADEL — Colossal Broken War-Swords (巨剑残碑) & Glowing Magma Crystals (赤晶簇) ---
     const volcGrp = new THREE.Group();
     const volcLights: THREE.PointLight[] = [];
     const darkIronSwordMat = new THREE.MeshStandardMaterial({
@@ -580,7 +593,6 @@ export class WorldEnvironment {
     volcGrp.add(buildMagmaCrystalCluster(-4.95, -3.75, 0.9, false));
     this.registerMapLandmark('volcanic_citadel', volcGrp, volcLights);
 
-    // --- MAP 5: IMPERIAL ALTAR — Gilded Huabiao Palace-Lantern Pillars (盘龙华表宫灯柱) & Royal War-Drums ---
     const impGrp = new THREE.Group();
     const impLights: THREE.PointLight[] = [];
     const marbleMat = applyStylizedCavityShader(
@@ -681,30 +693,25 @@ export class WorldEnvironment {
   public applyMapTheme(mapId: MapId, scene: THREE.Scene): MapThemeConfig {
     const cfg = MAP_THEMES[mapId];
 
-    // 1. Sky Dome + Harmonized Atmospheric Fog
     this.skyUniforms.uZenith.value.set(cfg.skyZenith);
     this.skyUniforms.uHorizon.value.set(cfg.skyHorizon);
     this.skyUniforms.uBottom.value.set(cfg.skyBottom);
     scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
 
-    // 2. Celestial Sun / Moon & Single-Draw-Call Starfield
     this.celestialMat.color.set(cfg.celestialColor);
     this.celestialMat.emissive.set(cfg.celestialColor);
-    this.celestialMat.emissiveIntensity = cfg.celestialType === 'moon' ? 1.8 : 1.4;
+    this.celestialMat.emissiveIntensity = cfg.celestialType === 'moon' ? 1.8 : 1.35;
     this.starGroup.visible = cfg.showStars;
 
-    // 3. Clouds & Sea-of-Clouds Mist Cushion Veil
-    this.cloudMat.color.set(cfg.cloudColor);
-    this.cloudMat.opacity = cfg.cloudOpacity * 0.82;
-    this.mistVeilMat.color.set(cfg.skyHorizon);
-    this.mistVeilMat.opacity = mapId === 'volcanic_citadel' ? 0.24 : 0.30;
+    this.cloudSeaMat.color.set(cfg.cloudColor);
+    this.cloudSeaMat.opacity = Math.min(0.68, cfg.cloudOpacity + 0.16);
+    this.horizonCloudMat.color.set(cfg.cloudColor);
+    this.horizonCloudMat.opacity = cfg.cloudOpacity * 0.88;
 
-    // 4. Toggle Bespoke 360° 3D Panorama World matching this Board!
     for (const [id, worldNode] of this.panoramaWorlds.entries()) {
       worldNode.visible = id === mapId;
     }
 
-    // 5. Toggle Mesa Perimeter 3D Architectural Landmarks & PointLights
     for (const [id, grp] of this.mapLandmarkGroups.entries()) {
       const active = id === mapId;
       grp.visible = active;
@@ -718,41 +725,32 @@ export class WorldEnvironment {
   }
 
   public update(dt: number, elapsed: number): void {
-    // 1. Slowly orbit faceted low-poly clouds & canyon mist puffs
+    // 1. Gently drift & breathe the multi-layered sculptural Cloud Sea
     for (const cl of this.clouds) {
       cl.angle += cl.angSpeed * dt;
       cl.group.position.set(
         Math.cos(cl.angle) * cl.radius,
-        cl.y,
+        cl.baseY + Math.sin(elapsed * 0.65 + cl.bobPhase) * 0.12,
         Math.sin(cl.angle) * cl.radius
       );
-      cl.group.rotation.y = -cl.angle;
+      cl.group.rotation.y = -cl.angle + 0.4;
     }
 
-    // 2. Bespoke living panorama world animations (only active when visible!)
-    const impWorld = this.panoramaWorlds.get('imperial_altar');
-    if (impWorld?.visible) {
-      if (this.impInnerStarRing) this.impInnerStarRing.rotation.y = elapsed * 0.055;
-      if (this.impOuterStarRing) this.impOuterStarRing.rotation.y = -elapsed * 0.032;
-      if (this.impSkyLanterns) {
-        this.impSkyLanterns.position.y = this.impLanternBaseY + Math.sin(elapsed * 0.9) * 0.16;
-      }
+    // 2. Gently bob all companion floating sky islets independently
+    for (const isl of this.companionIslets) {
+      isl.node.position.y = isl.baseY + Math.sin(elapsed * 0.72 + isl.phase) * 0.15;
     }
 
-    const sprWorld = this.panoramaWorlds.get('spring_valley');
-    if (sprWorld?.visible && this.sprBoatsMesh) {
-      this.sprBoatsMesh.position.y = this.sprBoatsBaseY + Math.sin(elapsed * 1.3) * 0.045;
-    }
-
+    // 3. Pulse lava glow on Volcanic Citadel
     const volWorld = this.panoramaWorlds.get('volcanic_citadel');
     if (volWorld?.visible) {
-      const pulse = 3.1 + Math.sin(elapsed * 2.2) * 0.42;
+      const pulse = 2.5 + Math.sin(elapsed * 2.2) * 0.38;
       for (const m of this.volLavaMats) {
         m.emissiveIntensity = pulse;
       }
     }
 
-    // 3. Flicker landmark braziers & palace lanterns
+    // 4. Flicker braziers & palace lanterns
     for (let i = 0; i < this.animatedFlames.length; i++) {
       this.animatedFlames[i].scale.y = 1.0 + Math.sin(elapsed * 8.5 + i * 1.9) * 0.08;
     }

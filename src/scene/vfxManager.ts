@@ -38,14 +38,21 @@ export class VfxManager {
   private readonly icoGeoLow = new THREE.IcosahedronGeometry(1.0, 0);
   private readonly icoGeoMid = new THREE.IcosahedronGeometry(1.0, 1);
   private readonly octGeo = new THREE.OctahedronGeometry(1.0, 0);
-  private readonly ringGeo = new THREE.RingGeometry(0.3, 0.4, 8);
-  private readonly outerRingGeo = new THREE.RingGeometry(0.38, 0.46, 8);
+  private readonly hexSnowGeo = new THREE.CylinderGeometry(1.0, 1.0, 0.28, 6);
+  private readonly lanternGeo = new THREE.CylinderGeometry(0.82, 0.52, 1.32, 6);
+  private readonly bevelOctRingGeo = new THREE.TorusGeometry(0.42, 0.036, 4, 8);
+  private readonly slimOctRingGeo = new THREE.TorusGeometry(0.36, 0.022, 4, 8);
+  private readonly spearConeGeo = new THREE.ConeGeometry(0.068, 0.17, 4);
+  private readonly ringGeo = new THREE.RingGeometry(0.33, 0.45, 8);
+  private readonly outerRingGeo = new THREE.RingGeometry(0.41, 0.53, 8);
+  private isLavaTheme = false;
+  private waterfallMistTimer = 0;
 
-  private selectionMesh: THREE.Mesh;
-  private checkAlertMesh: THREE.Mesh;
-  private moveMarkerMeshes: { mesh: THREE.Mesh; move: XiangqiMove }[] = [];
-  private lastMoveMeshes: THREE.Mesh[] = [];
-  private hintMeshes: THREE.Mesh[] = [];
+  private selectionMesh: THREE.Object3D;
+  private checkAlertMesh: THREE.Object3D;
+  private moveMarkerMeshes: { mesh: THREE.Object3D; move: XiangqiMove }[] = [];
+  private lastMoveMeshes: THREE.Object3D[] = [];
+  private hintMeshes: THREE.Object3D[] = [];
 
   private activeArcMeshes: { obj: THREE.Object3D; age: number; maxAge: number }[] = [];
   private explosionLight: THREE.PointLight;
@@ -55,24 +62,48 @@ export class VfxManager {
 
     this.ringGeo.rotateX(-Math.PI * 0.5);
     this.outerRingGeo.rotateX(-Math.PI * 0.5);
+    this.bevelOctRingGeo.rotateX(-Math.PI * 0.5);
+    this.slimOctRingGeo.rotateX(-Math.PI * 0.5);
+    this.spearConeGeo.rotateX(Math.PI * 0.5);
 
-    const selMat = new THREE.MeshBasicMaterial({
-      color: 0xffd25a,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.92,
+    // 3D Low-Poly Beveled Octagonal Golden Plinth Selection Ring
+    const selGroup = new THREE.Group();
+    const selMat = new THREE.MeshStandardMaterial({
+      color: 0xffd86b,
+      emissive: 0xd98a18,
+      emissiveIntensity: 0.9,
+      metalness: 0.62,
+      roughness: 0.32,
+      flatShading: true,
     });
-    this.selectionMesh = new THREE.Mesh(this.ringGeo, selMat);
+    const selTorus = new THREE.Mesh(this.bevelOctRingGeo, selMat);
+    selTorus.position.y = 0.032;
+    selGroup.add(selTorus);
+    for (let i = 0; i < 4; i++) {
+      const stud = new THREE.Mesh(this.octGeo, selMat);
+      const ang = (i * Math.PI) / 2 + Math.PI / 4;
+      stud.scale.set(0.055, 0.04, 0.055);
+      stud.position.set(Math.cos(ang) * 0.43, 0.046, Math.sin(ang) * 0.43);
+      selGroup.add(stud);
+    }
+    this.selectionMesh = selGroup;
     this.selectionMesh.visible = false;
     this.indicatorGroup.add(this.selectionMesh);
 
-    const chkMat = new THREE.MeshBasicMaterial({
-      color: 0xff2a1f,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.9,
+    // 3D Faceted Crimson War-Seal Check Alert
+    const chkGroup = new THREE.Group();
+    const chkMat = new THREE.MeshStandardMaterial({
+      color: 0xff3b28,
+      emissive: 0xe61c10,
+      emissiveIntensity: 1.45,
+      roughness: 0.38,
+      flatShading: true,
     });
-    this.checkAlertMesh = new THREE.Mesh(this.outerRingGeo, chkMat);
+    const chkRing = new THREE.Mesh(this.bevelOctRingGeo, chkMat);
+    chkRing.scale.setScalar(1.16);
+    chkRing.position.y = 0.034;
+    chkGroup.add(chkRing);
+    this.checkAlertMesh = chkGroup;
     this.checkAlertMesh.visible = false;
     this.indicatorGroup.add(this.checkAlertMesh);
 
@@ -89,67 +120,98 @@ export class VfxManager {
   }
 
   public rebuildWeatherParticles(theme: MapThemeConfig): void {
+    this.isLavaTheme = theme.isLavaRiver;
     while (this.weatherGroup.children.length > 0) {
       const ch = this.weatherGroup.children.pop()!;
       this.weatherGroup.remove(ch);
     }
     this.weatherParticles = [];
 
-    const count = 52;
+    const count = 76;
     const colA = new THREE.Color(theme.particleColorA);
     const colB = new THREE.Color(theme.particleColorB);
-    const isRising = theme.particleMode === 'ember' || theme.particleMode === 'starlight';
+    const isLantern = theme.particleMode === 'starlight';
+    const isEmber = theme.particleMode === 'ember';
+    const isSnow = theme.particleMode === 'snow';
+    const isRising = isEmber || isLantern;
 
-    // Share just 2 materials across all 52 ambient weather particles (zero per-particle material bloat!)
+    // Share just 2 materials across all 76 sculpted 3D low-poly weather particles
     const matA = new THREE.MeshStandardMaterial({
-      color: colA,
-      roughness: 0.8,
+      color: isLantern ? new THREE.Color('#ffe08c') : colA,
+      roughness: 0.72,
       flatShading: true,
-      emissive: isRising ? colA : new THREE.Color(0x000000),
-      emissiveIntensity: isRising ? 2.4 : 0,
+      emissive: isLantern
+        ? new THREE.Color('#ff9d2e')
+        : isEmber
+          ? colA
+          : isSnow
+            ? new THREE.Color('#78b4e6')
+            : colA,
+      emissiveIntensity: isLantern ? 2.5 : isEmber ? 2.8 : isSnow ? 0.35 : 0.18,
     });
     const matB = new THREE.MeshStandardMaterial({
-      color: colB,
-      roughness: 0.8,
+      color: isLantern ? new THREE.Color('#ffc46b') : colB,
+      roughness: 0.72,
       flatShading: true,
-      emissive: isRising ? colB : new THREE.Color(0x000000),
-      emissiveIntensity: isRising ? 2.4 : 0,
+      emissive: isLantern
+        ? new THREE.Color('#ff7724')
+        : isEmber
+          ? colB
+          : isSnow
+            ? new THREE.Color('#9ecfff')
+            : colB,
+      emissiveIntensity: isLantern ? 2.2 : isEmber ? 2.6 : isSnow ? 0.3 : 0.16,
     });
+
+    const pGeo = isLantern
+      ? this.lanternGeo
+      : isSnow
+        ? this.hexSnowGeo
+        : this.octGeo;
 
     for (let i = 0; i < count; i++) {
       const mat = i % 2 === 0 ? matA : matB;
+      const mesh = new THREE.Mesh(pGeo, mat);
+      const jitter = 0.8 + Math.random() * 0.55;
 
-      const mesh = new THREE.Mesh(this.octGeo, mat);
-      const s =
-        theme.particleMode === 'snow'
-          ? 0.038
-          : isRising
-          ? 0.032
-          : 0.052;
-      mesh.scale.set(s, theme.particleMode === 'snow' || isRising ? s : s * 0.35, s * 0.75);
+      if (isLantern) {
+        // Miniature 3D Low-Poly Kongming Sky Lanterns floating upward around the Starry Altar!
+        const s = 0.115 * jitter;
+        mesh.scale.set(s, s * 1.15, s);
+      } else if (isSnow) {
+        const s = 0.082 * jitter;
+        mesh.scale.set(s, s * 0.55, s);
+      } else if (isEmber) {
+        const s = 0.072 * jitter;
+        mesh.scale.set(s, s * 1.25, s);
+      } else {
+        // Sculpted 3D Low-Poly Maple Leaves & Sakura Petals
+        const s = 0.125 * jitter;
+        mesh.scale.set(s, s * 0.24, s * 0.74);
+      }
 
       mesh.position.set(
-        (Math.random() - 0.5) * 15.0,
-        isRising ? -1.5 + Math.random() * 6.0 : 0.4 + Math.random() * 6.5,
-        (Math.random() - 0.5) * 15.0
+        (Math.random() - 0.5) * 18.5,
+        isRising ? -2.2 + Math.random() * 8.2 : 0.2 + Math.random() * 7.8,
+        (Math.random() - 0.5) * 18.5
       );
 
       this.weatherGroup.add(mesh);
       this.weatherParticles.push({
         mesh,
         vel: new THREE.Vector3(
-          isRising ? (Math.random() - 0.5) * 0.22 : 0.28 + Math.random() * 0.24,
-          theme.particleMode === 'starlight'
-            ? 0.14 + Math.random() * 0.18
-            : isRising
-            ? 0.48 + Math.random() * 0.42
-            : -(0.42 + Math.random() * 0.35),
-          (Math.random() - 0.5) * 0.24
+          isRising ? (Math.random() - 0.5) * 0.24 : 0.35 + Math.random() * 0.34,
+          isLantern
+            ? 0.22 + Math.random() * 0.22
+            : isEmber
+              ? 0.58 + Math.random() * 0.48
+              : -(0.46 + Math.random() * 0.38),
+          (Math.random() - 0.5) * 0.28
         ),
         rotVel: new THREE.Vector3(
-          (Math.random() - 0.5) * 2.4,
-          (Math.random() - 0.5) * 2.4,
-          (Math.random() - 0.5) * 2.4
+          isLantern ? (Math.random() - 0.5) * 0.25 : (Math.random() - 0.5) * 2.6,
+          (Math.random() - 0.5) * (isLantern ? 0.8 : 2.6),
+          isLantern ? (Math.random() - 0.5) * 0.25 : (Math.random() - 0.5) * 2.6
         ),
         phase: Math.random() * Math.PI * 2,
       });
@@ -168,39 +230,65 @@ export class VfxManager {
     }
 
     const [sx, , sz] = boardToWorld(selected.file, selected.rank);
-    this.selectionMesh.position.set(sx, 0.018, sz);
+    this.selectionMesh.position.set(sx, 0.008, sz);
     this.selectionMesh.visible = true;
 
     for (const m of legalMoves) {
       const [tx, , tz] = boardToWorld(m.to.file, m.to.rank);
       const isCapture = Boolean(m.captured);
 
-      let mesh: THREE.Mesh;
+      let marker: THREE.Object3D;
       if (isCapture) {
-        const mat = new THREE.MeshBasicMaterial({
-          color: m.screenCoord ? 0xff771c : 0xff3b2f,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity: 0.92,
-        });
-        mesh = new THREE.Mesh(this.outerRingGeo, mat);
-        mesh.position.set(tx, 0.022, tz);
-      } else {
+        // 3D Low-Poly Beveled Crimson/Fire Target Plinth + 4 Inward Spearhead Chevrons
+        const grp = new THREE.Group();
+        const colHex = m.screenCoord ? 0xff7b1c : 0xe83525;
         const mat = new THREE.MeshStandardMaterial({
-          color: 0xf7cf68,
-          emissive: 0xd99b26,
-          emissiveIntensity: 0.65,
-          roughness: 0.4,
+          color: colHex,
+          emissive: colHex,
+          emissiveIntensity: 1.15,
+          roughness: 0.35,
+          metalness: 0.35,
           flatShading: true,
         });
-        mesh = new THREE.Mesh(this.octGeo, mat);
-        mesh.scale.set(0.11, 0.045, 0.11);
-        mesh.position.set(tx, 0.045, tz);
+        const ring = new THREE.Mesh(this.bevelOctRingGeo, mat);
+        ring.scale.setScalar(1.06);
+        ring.position.y = 0.03;
+        grp.add(ring);
+
+        for (let k = 0; k < 4; k++) {
+          const tip = new THREE.Mesh(this.spearConeGeo, mat);
+          const ang = (k * Math.PI) / 2;
+          tip.position.set(Math.cos(ang) * 0.52, 0.055, Math.sin(ang) * 0.52);
+          tip.rotation.y = -ang - Math.PI * 0.5;
+          grp.add(tip);
+        }
+        grp.position.set(tx, 0.006, tz);
+        marker = grp;
+      } else {
+        // 3D Faceted Gilded-Jade Tactical Waypoint Prism + Base Collar
+        const grp = new THREE.Group();
+        const gemMat = new THREE.MeshStandardMaterial({
+          color: 0xffda75,
+          emissive: 0xd9941c,
+          emissiveIntensity: 0.72,
+          roughness: 0.34,
+          metalness: 0.45,
+          flatShading: true,
+        });
+        const baseCollar = new THREE.Mesh(this.slimOctRingGeo, gemMat);
+        baseCollar.scale.setScalar(0.46);
+        baseCollar.position.y = 0.018;
+        const prism = new THREE.Mesh(this.octGeo, gemMat);
+        prism.scale.set(0.14, 0.095, 0.14);
+        prism.position.y = 0.08;
+        grp.add(baseCollar, prism);
+        grp.position.set(tx, 0.006, tz);
+        marker = grp;
       }
 
-      mesh.userData.gridCoord = { file: m.to.file, rank: m.to.rank };
-      this.indicatorGroup.add(mesh);
-      this.moveMarkerMeshes.push({ mesh, move: m });
+      marker.userData.gridCoord = { file: m.to.file, rank: m.to.rank };
+      this.indicatorGroup.add(marker);
+      this.moveMarkerMeshes.push({ mesh: marker, move: m });
     }
   }
 
@@ -213,15 +301,17 @@ export class VfxManager {
 
     for (const [idx, c] of [from, to].entries()) {
       const [wx, , wz] = boardToWorld(c.file, c.rank);
-      const mat = new THREE.MeshBasicMaterial({
-        color: idx === 0 ? 0xc89d54 : 0xf2be5c,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: idx === 0 ? 0.38 : 0.62,
+      const mat = new THREE.MeshStandardMaterial({
+        color: idx === 0 ? 0xc99c52 : 0xf5c45e,
+        emissive: idx === 0 ? 0x7a5418 : 0xc4821a,
+        emissiveIntensity: idx === 0 ? 0.35 : 0.65,
+        roughness: 0.42,
+        metalness: 0.52,
+        flatShading: true,
       });
-      const ring = new THREE.Mesh(this.ringGeo, mat);
-      ring.scale.setScalar(idx === 0 ? 0.68 : 0.92);
-      ring.position.set(wx, 0.014, wz);
+      const ring = new THREE.Mesh(this.slimOctRingGeo, mat);
+      ring.scale.setScalar(idx === 0 ? 0.72 : 1.02);
+      ring.position.set(wx, 0.02, wz);
       this.indicatorGroup.add(ring);
       this.lastMoveMeshes.push(ring);
     }
@@ -589,17 +679,23 @@ export class VfxManager {
     }
 
     if (this.selectionMesh.visible) {
-      this.selectionMesh.scale.setScalar(1.0 + Math.sin(elapsed * 4.5) * 0.06);
+      this.selectionMesh.scale.setScalar(1.0 + Math.sin(elapsed * 4.5) * 0.05);
+      this.selectionMesh.rotation.y = elapsed * 0.85;
     }
     if (this.checkAlertMesh.visible) {
-      this.checkAlertMesh.scale.setScalar(1.05 + Math.sin(elapsed * 7.5) * 0.12);
+      this.checkAlertMesh.scale.setScalar(1.05 + Math.sin(elapsed * 7.5) * 0.1);
+      this.checkAlertMesh.rotation.y = -elapsed * 1.2;
     }
     for (const item of this.moveMarkerMeshes) {
       if (!item.move.captured) {
-        item.mesh.rotation.y = elapsed * 2.2;
-        item.mesh.position.y = 0.05 + Math.sin(elapsed * 4.0 + item.move.to.file) * 0.015;
+        const prism = item.mesh.children[1];
+        if (prism) {
+          prism.rotation.y = elapsed * 2.4;
+          prism.position.y = 0.085 + Math.sin(elapsed * 4.2 + item.move.to.file) * 0.022;
+        }
       } else {
-        item.mesh.scale.setScalar(1.0 + Math.sin(elapsed * 6.0) * 0.08);
+        item.mesh.scale.setScalar(1.0 + Math.sin(elapsed * 6.0) * 0.075);
+        item.mesh.rotation.y = elapsed * 0.9;
       }
     }
 
@@ -613,6 +709,22 @@ export class VfxManager {
           0.065,
           0.2,
           1.95
+        );
+      }
+    }
+
+    // Rising low-poly mist plumes at West & East waterfall tails!
+    this.waterfallMistTimer += dt;
+    if (this.waterfallMistTimer >= 0.32) {
+      this.waterfallMistTimer = 0;
+      const mistCol = this.isLavaTheme ? 0xff9a38 : 0xeafafa;
+      for (const wx of [-6.15, 6.15]) {
+        this.spawnSmokePuff(
+          new THREE.Vector3(wx, -3.05, (Math.random() - 0.5) * 0.65),
+          mistCol,
+          0.11,
+          0.32,
+          1.65
         );
       }
     }

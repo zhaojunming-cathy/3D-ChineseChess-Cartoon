@@ -10,6 +10,7 @@ export interface CampaignStage {
   bossName: string;
   bossTitle: string;
   bossQuote: string;
+  artUrl: string;
   mapId: MapId;
   aiDifficulty: 1 | 2 | 3;
   rewardCoins: number;
@@ -53,6 +54,7 @@ export const CAMPAIGN_STAGES: CampaignStage[] = [
     bossName: '沛县守尉',
     bossTitle: '秦军边塞巡尉',
     bossQuote: '“区区亭长草莽，安敢犯我秦关！”',
+    artUrl: './art/camp_1.webp',
     mapId: 'autumn_frontier',
     aiDifficulty: 1,
     rewardCoins: 140,
@@ -88,6 +90,7 @@ export const CAMPAIGN_STAGES: CampaignStage[] = [
     bossName: '雍王章邯',
     bossTitle: '三秦守将',
     bossQuote: '“栈道已焚，韩信绝无可能飞渡陈仓！”',
+    artUrl: './art/camp_2.webp',
     mapId: 'spring_valley',
     aiDifficulty: 1,
     rewardCoins: 180,
@@ -132,6 +135,7 @@ export const CAMPAIGN_STAGES: CampaignStage[] = [
     bossName: '楚将桓楚',
     bossTitle: '彭城先锋官',
     bossQuote: '“汉军火炮虽利，岂能破我重盾铁阵！”',
+    artUrl: './art/camp_3.webp',
     mapId: 'autumn_frontier',
     aiDifficulty: 2,
     rewardCoins: 210,
@@ -176,6 +180,7 @@ export const CAMPAIGN_STAGES: CampaignStage[] = [
     bossName: '成安君陈余',
     bossTitle: '赵国二十万大军统帅',
     bossQuote: '“兵法云背水乃绝地，韩信小儿自寻死路！”',
+    artUrl: './art/camp_4.webp',
     mapId: 'winter_fortress',
     aiDifficulty: 2,
     rewardCoins: 260,
@@ -219,6 +224,7 @@ export const CAMPAIGN_STAGES: CampaignStage[] = [
     bossName: '楚大司马龙且',
     bossTitle: '项羽麾下第一猛将',
     bossQuote: '“韩信怯战渡河，待我率铁骑半渡而击！”',
+    artUrl: './art/camp_5.webp',
     mapId: 'spring_valley',
     aiDifficulty: 2,
     rewardCoins: 280,
@@ -262,6 +268,7 @@ export const CAMPAIGN_STAGES: CampaignStage[] = [
     bossName: '钟离眜',
     bossTitle: '楚军柱国大将',
     bossQuote: '“楚河汉界在此，且看谁家铁骑先踏破中军！”',
+    artUrl: './art/camp_6.webp',
     mapId: 'volcanic_citadel',
     aiDifficulty: 2,
     rewardCoins: 350,
@@ -281,6 +288,7 @@ export const CAMPAIGN_STAGES: CampaignStage[] = [
     bossName: '项庄',
     bossTitle: '鸿门舞剑刺客统领',
     bossQuote: '“军中无以为乐，请以剑舞直取沛公！”',
+    artUrl: './art/camp_7.webp',
     mapId: 'winter_fortress',
     aiDifficulty: 2,
     rewardCoins: 380,
@@ -319,6 +327,7 @@ export const CAMPAIGN_STAGES: CampaignStage[] = [
     bossName: '西楚霸王 · 项羽',
     bossTitle: '力拔山兮气盖世',
     bossQuote: '“纵使十面楚歌，孤亦当斩将刈旗，决一死战！”',
+    artUrl: './art/camp_8.webp',
     mapId: 'imperial_altar',
     aiDifficulty: 3,
     rewardCoins: 600,

@@ -1,0 +1,40 @@
+{
+  "id": "./",
+  "name": "楚汉烽火 · 立体微缩战棋录",
+  "short_name": "楚汉烽火",
+  "description": "3D 低多边形云海悬岛中国象棋：八大楚汉历史战役、千古残局、3D 演武点将台、离线畅玩与好友实时联机。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#182d38",
+  "theme_color": "#182d38",
+  "categories": ["games", "strategy"],
+  "icons": [
+    {
+      "src": "./art/favicon_64.png",
+      "sizes": "64x64",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./art/pwa_192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./art/pwa_512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./art/pwa_maskable_512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

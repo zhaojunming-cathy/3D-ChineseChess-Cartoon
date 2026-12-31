@@ -118,10 +118,13 @@ export class DioramaScene {
   private fpsTimeAcc = 0;
 
   public currentMap: MapId = 'autumn_frontier';
+  public selectedBoardCoord: Coord | null = null;
   public currentArmySkin: ArmySkinId = 'classic_crimson';
   public killCamEnabled = true;
   public isInspecting = false;
-  public isTitleHubOrbit = true; // Smooth background turntable orbit when on Title Hub!
+  public isTitleHubOrbit = true;
+  public activeCameraPreset: CameraPreset = 'diorama';
+  public battleFreeTouchOrbit = false;
 
   private showcaseUnitObj: THREE.Object3D | null = null;
   private savedCamPos = new THREE.Vector3();
@@ -160,10 +163,10 @@ export class DioramaScene {
     this.renderer.info.autoReset = false;
 
     this.camera = new THREE.PerspectiveCamera(
-      23.5,
+      this.getResponsiveFov(),
       window.innerWidth / window.innerHeight,
       0.5,
-      195
+      210
     );
     this.camera.position.set(20.2, 17.6, 21.2);
 
@@ -172,7 +175,7 @@ export class DioramaScene {
     this.controls.dampingFactor = 0.07;
     this.controls.target.set(0, -0.55, 0);
     this.controls.minDistance = 8.5;
-    this.controls.maxDistance = 46.0;
+    this.controls.maxDistance = 84.0;
     this.controls.minPolarAngle = Math.PI * 0.08;
     this.controls.maxPolarAngle = Math.PI * 0.43;
     this.controls.panSpeed = 0.75;
@@ -461,6 +464,22 @@ export class DioramaScene {
 
   public setVfxSkin(skinId: VfxSkinId): void {
     this.vfx.setVfxSkin(skinId);
+  }
+
+  public renderNow(): void {
+    this.composer.render(0.016);
+  }
+
+  public createShowcaseUnit(
+    faction: Faction,
+    type: PieceType,
+    skinOverride?: ArmySkinId
+  ): THREE.Group {
+    const prev = this.currentArmySkin;
+    if (skinOverride) this.currentArmySkin = skinOverride;
+    const grp = this.instantiateUnitMesh(faction, type);
+    this.currentArmySkin = prev;
+    return grp;
   }
 
   private instantiateUnitMesh(faction: Faction, type: PieceType): THREE.Group {
@@ -1101,37 +1120,121 @@ export class DioramaScene {
     this.vfx.rebuildWeatherParticles(cfg);
   }
 
-  public setCameraPreset(preset: CameraPreset): void {
+  public isPortraitViewport(): boolean {
+    return window.innerWidth < window.innerHeight * 0.92;
+  }
+
+  private getResponsiveFov(): number {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    return aspect < 0.85 ? 26.5 : 23.5;
+  }
+
+  /**
+   * Computes an aspect-ratio adaptive camera position so the entire floating mesa & 9x10 chessboard
+   * fit 100% cleanly without horizontal clipping on narrow mobile portrait screens (e.g. 390x844)!
+   */
+  private computeFramedPose(
+    rawOffset: THREE.Vector3,
+    baseLook: THREE.Vector3,
+    minHorizSpan: number,
+    portraitYShift = 0
+  ): { pos: THREE.Vector3; look: THREE.Vector3 } {
+    this.camera.fov = this.getResponsiveFov();
+    this.camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    this.camera.updateProjectionMatrix();
+
+    const halfTanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    const halfTanH = Math.max(0.05, halfTanV * this.camera.aspect);
+    const baseDist = rawOffset.length();
+    const reqHorizDist = (minHorizSpan * 0.5) / halfTanH;
+    const finalDist = Math.max(baseDist, reqHorizDist);
+
+    const look = baseLook.clone();
+    if (this.isPortraitViewport() && portraitYShift !== 0) {
+      look.y += portraitYShift;
+    }
+
+    const pos = look.clone().add(rawOffset.clone().normalize().multiplyScalar(finalDist));
+    return { pos, look };
+  }
+
+  public configureTouchControls(mode: 'hub_or_free' | 'battle_locked'): void {
+    if (mode === 'battle_locked') {
+      this.battleFreeTouchOrbit = false;
+      // Single-finger touch is dedicated exclusively to zero-misclick piece tapping;
+      // Two-finger pinch/twist still zooms & rotates smoothly!
+      this.controls.touches.ONE = -1 as unknown as THREE.TOUCH;
+      this.controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
+    } else {
+      this.controls.touches.ONE = THREE.TOUCH.ROTATE;
+      this.controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+    }
+  }
+
+  public setCameraPreset(preset: CameraPreset, instant = false): void {
     if (this.isInspecting) this.closeUnitInspector();
     this.isTitleHubOrbit = false;
+    this.activeCameraPreset = preset;
 
-    const targets: Record<CameraPreset, { pos: THREE.Vector3; look: THREE.Vector3 }> = {
+    const specs: Record<
+      CameraPreset,
+      { offset: THREE.Vector3; look: THREE.Vector3; minSpan: number }
+    > = {
       diorama: {
-        pos: new THREE.Vector3(19.6, 17.2, 20.6),
-        look: new THREE.Vector3(0, -0.55, 0),
+        offset: new THREE.Vector3(19.6, 17.8, 20.6),
+        look: new THREE.Vector3(0, -0.45, 0),
+        minSpan: 15.2,
       },
       red: {
-        pos: new THREE.Vector3(0, 21.8, 27.6),
-        look: new THREE.Vector3(0, -0.35, -0.15),
+        // 3D Pitched South-North Tactical View (Red bottom, Black top, rich 3D unit & waterfall relief!)
+        offset: new THREE.Vector3(0, 22.8, 25.4),
+        look: new THREE.Vector3(0, -0.25, -0.15),
+        minSpan: 11.9,
       },
       top: {
-        pos: new THREE.Vector3(0, 30.5, 4.2),
+        offset: new THREE.Vector3(0, 31.0, 3.8),
         look: new THREE.Vector3(0, 0, 0),
+        minSpan: 11.4,
       },
       black: {
-        pos: new THREE.Vector3(0, 21.8, -27.6),
-        look: new THREE.Vector3(0, -0.35, 0.15),
+        offset: new THREE.Vector3(0, 22.8, -25.4),
+        look: new THREE.Vector3(0, -0.25, 0.15),
+        minSpan: 11.9,
       },
     };
 
-    const t = targets[preset];
-    this.tweenCameraTo(t.pos, t.look, 0.55);
+    const s = specs[preset];
+    const framed = this.computeFramedPose(s.offset, s.look, s.minSpan, -0.18);
+    if (instant) {
+      this.camTween = null;
+      this.camera.position.copy(framed.pos);
+      this.controls.target.copy(framed.look);
+      this.controls.update();
+    } else {
+      this.tweenCameraTo(framed.pos, framed.look, 0.52);
+    }
   }
 
-  public enterTitleHubCamera(): void {
+  public enterTitleHubCamera(withIntroSwoop = false): void {
     if (this.isInspecting) this.closeUnitInspector();
     this.isTitleHubOrbit = true;
-    this.tweenCameraTo(new THREE.Vector3(21.5, 16.2, 22.5), new THREE.Vector3(0, -0.4, 0), 0.7);
+    this.configureTouchControls('hub_or_free');
+
+    const framed = this.computeFramedPose(
+      new THREE.Vector3(20.5, 16.4, 21.5),
+      new THREE.Vector3(0, -0.55, 0),
+      15.6,
+      -0.35
+    );
+
+    if (withIntroSwoop) {
+      this.camera.position.copy(framed.pos).multiplyScalar(1.22).add(new THREE.Vector3(0, 6.5, 0));
+      this.controls.target.copy(framed.look).add(new THREE.Vector3(0, 1.4, 0));
+      this.controls.update();
+      this.tweenCameraTo(framed.pos, framed.look, 1.05);
+    } else {
+      this.tweenCameraTo(framed.pos, framed.look, 0.68);
+    }
   }
 
   public openUnitInspector(faction: Faction, type: PieceType): void {
@@ -1146,6 +1249,7 @@ export class DioramaScene {
     this.vfx.root.visible = false;
     this.worldEnv.landmarksGroup.visible = false;
     this.worldEnv.panoramasGroup.visible = false;
+    this.worldEnv.cloudsGroup.visible = false;
     this.showcaseGroup.visible = true;
 
     while (this.showcaseGroup.children.length > 0) {
@@ -1197,9 +1301,10 @@ export class DioramaScene {
     this.vfx.root.visible = true;
     this.worldEnv.landmarksGroup.visible = true;
     this.worldEnv.panoramasGroup.visible = true;
+    this.worldEnv.cloudsGroup.visible = true;
 
     this.controls.minDistance = 8.5;
-    this.controls.maxDistance = 46.0;
+    this.controls.maxDistance = 84.0;
     this.camera.position.copy(this.savedCamPos);
     this.controls.target.copy(this.savedCamTarget);
     this.controls.update();
@@ -1240,11 +1345,20 @@ export class DioramaScene {
   private bindInputEvents(): void {
     window.addEventListener('resize', () => {
       const w = window.innerWidth;
-      const h = window.innerHeight;
+      const h = Math.max(1, window.innerHeight);
+      this.camera.fov = this.getResponsiveFov();
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
       this.composer.setSize(w, h);
+
+      if (!this.isInspecting) {
+        if (this.isTitleHubOrbit) {
+          this.enterTitleHubCamera(false);
+        } else {
+          this.setCameraPreset(this.activeCameraPreset, false);
+        }
+      }
     });
 
     this.canvas.addEventListener('pointerdown', (e) => {
@@ -1282,7 +1396,9 @@ export class DioramaScene {
         e.clientX - this.pointerDownPos.x,
         e.clientY - this.pointerDownPos.y
       );
-      if (dist > 6) return;
+      // Generous 18px touch tolerance on mobile so natural thumb taps never drop!
+      const maxTapDrift = e.pointerType === 'touch' ? 18 : 8;
+      if (dist > maxTapDrift) return;
 
       const coord = this.pickBoardCoord(e.clientX, e.clientY);
       if (coord) {
@@ -1378,6 +1494,16 @@ export class DioramaScene {
           if (actor.mergedBodyMesh) {
             actor.mergedBodyMesh.scale.y = 1.0 + breathe * 0.011;
           }
+          const isSel =
+            this.selectedBoardCoord !== null &&
+            actor.file === this.selectedBoardCoord.file &&
+            actor.rank === this.selectedBoardCoord.rank;
+          const targetY = isSel ? 0.145 + Math.sin(elapsed * 5.2) * 0.032 : 0.0;
+          actor.root.position.y = THREE.MathUtils.lerp(
+            actor.root.position.y,
+            targetY,
+            Math.min(1, dt * 14.0)
+          );
         }
 
         if (actor.bannerPivot) {
