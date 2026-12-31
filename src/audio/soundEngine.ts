@@ -1,30 +1,14 @@
 /**
  * Commercial Audio Suite:
- *   1. Procedural Ancient Chinese Pentatonic BGM (Guqin/Guzheng plucked harmonics + deep War-Drum pulse + stereo echo)
- *   2. Tactile WebAudio Battlefield SFX (Select, Footsteps, Horse Gallop, Blade Clash, Cannon Boom/Whistle/Explosion, Horn, Fanfare)
+ *   Tactile WebAudio Battlefield SFX (Select, Footsteps, Horse Gallop, Blade Clash, Cannon Boom/Whistle/Explosion, Horn, Fanfare)
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   public sfxEnabled = true;
-  public bgmEnabled = true;
   public sfxVolume = 0.8;
-  public bgmVolume = 0.45;
 
-  private bgmTimer: number | null = null;
-  private bgmStep = 0;
-  private delayNode: DelayNode | null = null;
-  private bgmMaster: GainNode | null = null;
-
-  // D-Pentatonic scale frequencies (古风羽调式: D, F, G, A, C)
-  private readonly scale = [146.83, 174.61, 196.0, 220.0, 261.63, 293.66, 349.23, 392.0, 440.0, 523.25];
-  private readonly melodyPattern = [3, 5, 6, 8, 6, 5, 4, 3, 0, 2, 3, 5, 7, 5, 3, 2];
-
-  public unlockAndStartBgm(): void {
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
-    if (this.bgmEnabled && this.bgmTimer === null) {
-      this.startBgmLoop();
-    }
+  public unlock(): void {
+    this.ensureCtx();
   }
 
   private ensureCtx(): AudioContext | null {
@@ -34,7 +18,6 @@ export class SoundEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
-        this.setupBgmBus(this.ctx);
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
@@ -43,116 +26,8 @@ export class SoundEngine {
     return this.ctx;
   }
 
-  private setupBgmBus(ctx: AudioContext): void {
-    this.bgmMaster = ctx.createGain();
-    this.bgmMaster.gain.value = this.bgmEnabled ? this.bgmVolume * 0.24 : 0.0;
-
-    // Gentle canyon echo delay for Guqin plucks
-    this.delayNode = ctx.createDelay(1.0);
-    this.delayNode.delayTime.value = 0.36;
-    const fb = ctx.createGain();
-    fb.gain.value = 0.32;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 1400;
-
-    this.delayNode.connect(filter);
-    filter.connect(fb);
-    fb.connect(this.delayNode);
-
-    this.bgmMaster.connect(ctx.destination);
-    this.delayNode.connect(this.bgmMaster);
-  }
-
-  public setBgmEnabled(on: boolean): void {
-    this.bgmEnabled = on;
-    if (this.bgmMaster && this.ctx) {
-      this.bgmMaster.gain.setTargetAtTime(
-        on ? this.bgmVolume * 0.24 : 0.0,
-        this.ctx.currentTime,
-        0.15
-      );
-    }
-    if (on && this.bgmTimer === null && this.ctx) {
-      this.startBgmLoop();
-    } else if (!on && this.bgmTimer !== null) {
-      clearInterval(this.bgmTimer);
-      this.bgmTimer = null;
-    }
-  }
-
-  public setVolumes(bgmVol: number, sfxVol: number): void {
-    this.bgmVolume = bgmVol;
+  public setSfxVolume(sfxVol: number): void {
     this.sfxVolume = sfxVol;
-    if (this.bgmMaster && this.ctx) {
-      this.bgmMaster.gain.setTargetAtTime(
-        this.bgmEnabled ? this.bgmVolume * 0.24 : 0.0,
-        this.ctx.currentTime,
-        0.1
-      );
-    }
-  }
-
-  private startBgmLoop(): void {
-    if (this.bgmTimer !== null) return;
-    this.bgmTimer = window.setInterval(() => {
-      if (!this.bgmEnabled || !this.ctx || this.ctx.state !== 'running' || !this.bgmMaster) return;
-      const now = this.ctx.currentTime;
-      const step = this.bgmStep++;
-
-      // Deep distant war-drum heartbeat on downbeats (every 4 steps)
-      if (step % 4 === 0) {
-        const drum = this.ctx.createOscillator();
-        const dg = this.ctx.createGain();
-        drum.type = 'sine';
-        drum.frequency.setValueAtTime(78, now);
-        drum.frequency.exponentialRampToValueAtTime(34, now + 0.42);
-        dg.gain.setValueAtTime(0.38, now);
-        dg.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
-        drum.connect(dg).connect(this.bgmMaster);
-        drum.start(now);
-        drum.stop(now + 0.48);
-      }
-
-      // Guqin / Guzheng pentatonic pluck
-      if (step % 2 === 0 || Math.random() < 0.45) {
-        const noteIdx = this.melodyPattern[step % this.melodyPattern.length];
-        const freq = this.scale[noteIdx];
-        this.playGuqinPluck(freq, now);
-      }
-    }, 520);
-  }
-
-  private playGuqinPluck(freq: number, time: number): void {
-    if (!this.ctx || !this.bgmMaster) return;
-    const osc = this.ctx.createOscillator();
-    const sub = this.ctx.createOscillator();
-    const filter = this.ctx.createBiquadFilter();
-    const g = this.ctx.createGain();
-
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, time);
-    sub.type = 'sine';
-    sub.frequency.setValueAtTime(freq * 2.0, time);
-
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(freq * 4.5, time);
-    filter.frequency.exponentialRampToValueAtTime(freq * 1.3, time + 1.1);
-
-    g.gain.setValueAtTime(0.001, time);
-    g.gain.linearRampToValueAtTime(0.24, time + 0.018);
-    g.gain.exponentialRampToValueAtTime(0.001, time + 1.45);
-
-    osc.connect(filter);
-    sub.connect(filter);
-    filter.connect(g);
-    g.connect(this.bgmMaster);
-    if (this.delayNode) g.connect(this.delayNode);
-
-    osc.start(time);
-    sub.start(time);
-    osc.stop(time + 1.5);
-    sub.stop(time + 1.5);
   }
 
   public playUiClick(): void {

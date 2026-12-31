@@ -156,7 +156,6 @@ class CommercialXiangqiProduct {
       },
     });
 
-    this.sound.bgmEnabled = this.progression.data.bgmEnabled;
     this.sound.sfxEnabled = this.progression.data.sfxEnabled;
 
     this.bindWorker();
@@ -242,7 +241,7 @@ class CommercialXiangqiProduct {
   }
 
   public startCampaignStage(stage: CampaignStage): void {
-    this.sound.unlockAndStartBgm();
+    this.sound.unlock();
     this.cancelPendingAi();
     this.closeAllModals();
 
@@ -265,7 +264,7 @@ class CommercialXiangqiProduct {
   }
 
   public startEndgamePuzzle(puzzle: EndgamePuzzle): void {
-    this.sound.unlockAndStartBgm();
+    this.sound.unlock();
     this.cancelPendingAi();
     this.closeAllModals();
 
@@ -294,7 +293,7 @@ class CommercialXiangqiProduct {
   }
 
   public startCommanderDuel(kind: 'ranked' | 'pvp', side: Faction, diff: 1 | 2 | 3): void {
-    this.sound.unlockAndStartBgm();
+    this.sound.unlock();
     this.cancelPendingAi();
     this.closeAllModals();
 
@@ -326,7 +325,7 @@ class CommercialXiangqiProduct {
   }
 
   public startOnlineMatch(round: XiangqiOnlineRound, isResume: boolean): void {
-    this.sound.unlockAndStartBgm();
+    this.sound.unlock();
     this.cancelPendingAi();
     this.closeAllModals();
 
@@ -603,7 +602,7 @@ class CommercialXiangqiProduct {
   }
 
   private handleBoardClick(coord: Coord): void {
-    this.sound.unlockAndStartBgm();
+    this.sound.unlock();
     if (this.sessionKind === 'hub' || this.isBusyAnimating) return;
     if (this.game.getOutcome().finished) return;
     if (this.sessionKind === 'online' && this.online.round?.finished) return;
@@ -1623,8 +1622,6 @@ class CommercialXiangqiProduct {
   }
 
   private openSettingsModal(): void {
-    (document.getElementById('chk-bgm') as HTMLInputElement).checked =
-      this.progression.data.bgmEnabled;
     (document.getElementById('chk-sfx') as HTMLInputElement).checked =
       this.progression.data.sfxEnabled;
     (document.getElementById('chk-hq') as HTMLInputElement).checked =
@@ -1645,28 +1642,28 @@ class CommercialXiangqiProduct {
 
     // 4 Hub 3D Plaques
     document.getElementById('card-campaign')!.addEventListener('click', () => {
-      this.sound.unlockAndStartBgm();
+      this.sound.unlock();
       this.sound.playUiClick();
       this.renderCampaignModal();
       document.getElementById('campaign-modal')!.classList.remove('hidden');
     });
 
     document.getElementById('card-puzzles')!.addEventListener('click', () => {
-      this.sound.unlockAndStartBgm();
+      this.sound.unlock();
       this.sound.playUiClick();
       this.renderPuzzleModal();
       document.getElementById('puzzle-modal')!.classList.remove('hidden');
     });
 
     document.getElementById('card-skirmish')!.addEventListener('click', () => {
-      this.sound.unlockAndStartBgm();
+      this.sound.unlock();
       this.sound.playUiClick();
       this.refreshCurrenciesAndBadges();
       document.getElementById('skirmish-modal')!.classList.remove('hidden');
     });
 
     document.getElementById('card-online')!.addEventListener('click', () => {
-      this.sound.unlockAndStartBgm();
+      this.sound.unlock();
       this.sound.playUiClick();
       if (!this.pwa.isOnline) {
         this.showBossIntroToast(
@@ -1681,7 +1678,7 @@ class CommercialXiangqiProduct {
 
     // Top-Right 3D Medallions
     document.getElementById('card-armory')!.addEventListener('click', () => {
-      this.sound.unlockAndStartBgm();
+      this.sound.unlock();
       this.sound.playUiClick();
       this.renderArmoryContent();
       document.getElementById('armory-modal')!.classList.remove('hidden');
@@ -1903,13 +1900,6 @@ class CommercialXiangqiProduct {
       this.diorama.killCamEnabled = !this.diorama.killCamEnabled;
       killCamLabel.textContent = this.diorama.killCamEnabled ? '特写: 开' : '特写: 关';
       btnKillCam.classList.toggle('btn-amber', this.diorama.killCamEnabled);
-    });
-
-    document.getElementById('chk-bgm')!.addEventListener('change', (e) => {
-      const on = (e.target as HTMLInputElement).checked;
-      this.progression.data.bgmEnabled = on;
-      this.progression.save();
-      this.sound.setBgmEnabled(on);
     });
 
     document.getElementById('chk-sfx')!.addEventListener('change', (e) => {

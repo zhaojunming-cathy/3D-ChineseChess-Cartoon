@@ -207,7 +207,6 @@ export interface PlayerProfileData {
   solvedPuzzles: Record<string, boolean>; // puzzleId -> true
   claimedAchievements: Record<string, boolean>;
   vipAllUnlocked: boolean; // 1-click commercial showcase unlock switch
-  bgmEnabled: boolean;
   sfxEnabled: boolean;
   highQualityPost: boolean;
 }
@@ -316,7 +315,6 @@ function createDefaultProfile(): PlayerProfileData {
     solvedPuzzles: {},
     claimedAchievements: {},
     vipAllUnlocked: false,
-    bgmEnabled: true,
     sfxEnabled: true,
     highQualityPost: true,
   };

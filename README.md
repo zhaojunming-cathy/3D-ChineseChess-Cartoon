@@ -17,7 +17,7 @@
   - **好友实时联机（Supabase `game_id: 'xiangqi'`）**：建房自动随机抽取五境 3D 云海战场，支持 8 位房间码、直连分享链接与本地离线二维码入局，内置 WebRTC P2P 直连 + 云端滑动窗口幂等中继双通道、90 秒断线刷新保座、快捷军令气泡、悔棋/言和/投子认负及终局换边再战。
 - **全离线 PWA 与高性能 WebGL 渲染管线**：
   - 构建期自动生成带 SHA-256 指纹的 `sw.js`，全量预缓存 HTML/CSS/JS、Draco 压缩 `.glb`、本地 WASM 解码器、AI Worker 与全部 3D 雕像/插画资源，首次访问后无网亦可秒开畅玩全部单机模式。
-  - Blender Draco Level-6 几何压缩 + 平面法线折角 `Cavity + AO` 定制着色器 + 半分辨率 `N8AO` / `SMAA` / `Mipmap Bloom` 后处理 + Web Audio API 程序化古琴战鼓音效。
+  - Blender Draco Level-6 几何压缩 + 平面法线折角 `Cavity + AO` 定制着色器 + 半分辨率 `N8AO` / `SMAA` / `Mipmap Bloom` 后处理 + Web Audio API 程序化落子金铁与重炮音效。
 
 ## 本地运行、测试与生产构建
 
